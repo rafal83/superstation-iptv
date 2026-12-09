@@ -14,6 +14,7 @@ export class Navigation {
   constructor(private back: () => void) {
     document.addEventListener('keydown', e => this.key(e), true);
     document.addEventListener('pointerdown', () => document.body.classList.remove('remote-navigation'), true);
+    document.addEventListener('click', e => { const tab = (e.target as Element).closest<HTMLAnchorElement>('main .settings-tab,main .admin-nav-link'); if (tab) this.select(tab.getAttribute('href')!); }, true);
     document.addEventListener('focusin', e => { const n = e.target as HTMLElement, row = n.closest('[data-list-id]') as HTMLElement; if (n.closest('main')) this.lastContent = n; if (n.closest('.sidebar')) { document.body.classList.remove('sidebar-dismissed'); for (const list of Array.from(document.querySelectorAll<Virtual>('main [data-list-id]'))) list.cancelFocus?.(); } if (row && n.dataset.index) this.rowFocus.set(row.dataset.listId!, Number(n.dataset.index)); });
   }
   private scope(): HTMLElement {
@@ -21,6 +22,7 @@ export class Navigation {
   }
   private visible(n: HTMLElement) { const r = n.getBoundingClientRect(); return !n.closest('[hidden],[inert],[data-spatial-skip]') && r.width > 2 && r.height > 2 && getComputedStyle(n).visibility !== 'hidden'; }
   focus(n?: HTMLElement | null) { if (!n) return; n.focus({ preventScroll: true }); n.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' }); }
+  private menuTarget() { return document.querySelector<HTMLElement>(document.body.dataset.page === 'settings' ? '.sidebar .profile-button' : '.sidebar .nav-link.active') || document.querySelector<HTMLElement>('.sidebar .nav-link'); }
   private identity(n: HTMLElement) { return n?.dataset.focusId ? 'item:' + n.dataset.focusId : n?.id ? 'id:' + n.id : n?.getAttribute('href') ? 'link:' + n.getAttribute('href') : n?.dataset.control ? 'control:' + n.dataset.control : ''; }
   profile(id: string) {
     if (this.profileId === id) return; this.profileId = id; this.memory.clear(); this.rowFocus.clear(); this.saved = []; this.enterRoute = ''; this.firstRoute = ''; this.lastContent = undefined;
@@ -44,7 +46,7 @@ export class Navigation {
     if (enter) this.enterRoute = '';
     const play = document.querySelector<HTMLElement>('main .detail-body .actions .button.primary');
     if (/^#\/(title|channel)\//.test(route) && play) { this.focus(play); return; }
-    const first = () => document.querySelector<HTMLElement>('main .featured-carousel') || document.querySelector<HTMLElement>('main .hero .primary,main button,main a,main input,main select');
+    const first = () => Array.from(document.querySelectorAll<HTMLElement>('main .settings-tab.active,main .admin-nav-link.active,main .admin-section-select,main .featured-carousel')).find(n => this.visible(n)) || Array.from(document.querySelectorAll<HTMLElement>('main .hero .primary,main button,main a,main input,main select')).find(n => this.visible(n));
     if (firstSelection) {
       window.scrollTo(0, 0);
       const grid = document.querySelector<Virtual>('main .virtual-grid');
@@ -69,11 +71,15 @@ export class Navigation {
       e.preventDefault(); e.stopImmediatePropagation(); this.back(); return;
     }
     const direction = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(name);
+    const player = !document.querySelector('dialog[open]') && document.querySelector<HTMLElement>('#playback .player:not(.mini)');
+    if (player && (direction >= 0 || name === 'Enter') && (!player.classList.contains('controls-visible') || document.activeElement === player)) { e.preventDefault(); e.stopImmediatePropagation(); player.dispatchEvent(new Event('player-wake')); return; }
     if (direction < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
     const from = document.activeElement as HTMLElement;
     if (from?.matches('textarea')) { const input = from as HTMLTextAreaElement; if (direction > 1 || (direction === 0 && input.value.lastIndexOf('\n', input.selectionStart - 1) >= 0) || (direction === 1 && input.value.indexOf('\n', input.selectionEnd) >= 0)) return; }
     if (from?.matches('input[type="range"]') && direction > 1) return;
     if (from?.matches('input') && direction > 1) return;
+    if (from?.matches('[data-scroll-region]') && direction < 2) { const delta = direction === 0 ? -100 : 100, next = Math.max(0, Math.min(from.scrollHeight - from.clientHeight, from.scrollTop + delta)); if (Math.abs(next - from.scrollTop) > 1) { e.preventDefault(); e.stopImmediatePropagation(); from.scrollTop = next; return; } }
+    if (from?.matches('[data-scroll-region]') && direction > 1) { const previous = from.scrollLeft; from.scrollLeft += direction === 2 ? -100 : 100; if (Math.abs(previous - from.scrollLeft) > 1) { e.preventDefault(); e.stopImmediatePropagation(); return; } }
     if (e.repeat && performance.now() - this.lastPress < 80) { e.preventDefault(); return; }
     this.lastPress = performance.now();
     const menu = from?.closest<HTMLElement>('.sidebar'), rtl = document.documentElement.dir === 'rtl';
@@ -88,16 +94,36 @@ export class Navigation {
       return;
     }
     const root = this.scope();
+    const towardsMenu = direction === (rtl ? 3 : 2), inContent = root === document.body && !!from?.closest('main');
+    const adminNav = from?.closest<HTMLElement>('.admin-nav');
+    if (adminNav && inContent) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (direction < 2) { const links = Array.from(adminNav.querySelectorAll<HTMLElement>('.admin-nav-link')), index = links.indexOf(from); this.focus(links[Math.max(0, Math.min(links.length - 1, index + (direction === 0 ? -1 : 1)))]); }
+      else if (towardsMenu) this.focus(this.menuTarget());
+      else this.focus(Array.from(document.querySelectorAll<HTMLElement>('.admin-content ' + SELECTOR.split(',').join(',.admin-content '))).find(n => this.visible(n)));
+      return;
+    }
+    const settingsTabs = from?.closest<HTMLElement>('.settings-tabs');
+    if (settingsTabs && inContent) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      const tabs = Array.from(settingsTabs.querySelectorAll<HTMLElement>('.settings-tab')), index = tabs.indexOf(from);
+      if (direction > 1) { const next = index + ((direction === 3 ? 1 : -1) * (rtl ? -1 : 1)); if (tabs[next]) this.focus(tabs[next]); else if (towardsMenu) this.focus(this.menuTarget()); }
+      else if (direction === 1) this.focus(document.querySelector<HTMLElement>('main .panel:not([hidden]) input,main .panel:not([hidden]) select,main .panel:not([hidden]) button,main .panel:not([hidden]) a'));
+      return;
+    }
     const carousel = from?.closest<HTMLElement & { step?: (direction: number) => void }>('.featured-carousel');
     if (carousel && from === carousel) {
       e.preventDefault(); e.stopImmediatePropagation();
       if (direction > 1) carousel.step?.((direction === 3 ? 1 : -1) * (rtl ? -1 : 1));
       else if (direction === 1) this.focus(carousel.querySelector<HTMLElement>('.hero-body .primary'));
-      else this.focus(document.querySelector<HTMLElement>('.sidebar .nav-link.active'));
+      else this.focus(document.querySelector<HTMLElement>('.topline-actions a'));
       return;
     }
     if (carousel && direction === 0 && from.closest('.hero-body .actions')) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(carousel); return; }
     let candidates = Array.from(root.querySelectorAll<HTMLElement>(SELECTOR)).filter(n => n !== from && this.visible(n));
+    // The rail is reached only at the horizontal edge, never as a nearby Up/Down target.
+    if (root === document.body) candidates = candidates.filter(n => !n.closest('.sidebar'));
+    if (inContent && from.closest('.admin-content')) candidates = candidates.filter(n => !n.closest('.admin-nav'));
     if (carousel) candidates = candidates.filter(n => n !== carousel);
     if (!from || from === document.body || !this.visible(from)) { this.focus(candidates[0]); e.preventDefault(); return; }
     const row = from.closest<Virtual>('[data-list-id]');
@@ -109,9 +135,11 @@ export class Navigation {
       if ((!horizontal || direction > 1) && next >= 0 && next < (row.total || 0) && (horizontal || direction < 2 || Math.floor(next / cols) === Math.floor(i / cols))) {
         e.preventDefault(); e.stopImmediatePropagation(); row.jump(next); return;
       }
+      if (direction < 2) candidates = candidates.filter(n => n.closest('[data-list-id]') !== row);
     }
-    if (direction === (rtl ? 3 : 2) && from?.closest('main') && row && (row.classList.contains('horizontal') ? Number(from.dataset.index) === 0 : Number(from.dataset.index) % (row.columns || 1) === 0)) { const active = document.querySelector<HTMLElement>('.sidebar .nav-link.active'); if (active && this.visible(active)) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(active); return; } }
+    if (towardsMenu && inContent && row && (row.classList.contains('horizontal') ? Number(from.dataset.index) === 0 : Number(from.dataset.index) % (row.columns || 1) === 0)) { const active = this.menuTarget(); if (active && this.visible(active)) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(active); return; } }
     const a = from.getBoundingClientRect(), x = (a.left + a.right) / 2, y = (a.top + a.bottom) / 2;
+    if (direction > 1 && inContent && !row) candidates = candidates.filter(n => { const b = n.getBoundingClientRect(); return !!n.closest('main') && b.top < a.bottom && b.bottom > a.top; });
     if (direction > 1 && row?.classList.contains('horizontal')) candidates = candidates.filter(n => n.closest('[data-list-id]') === row || n.closest('.sidebar'));
     const sorted = candidates.map(n => {
       const b = n.getBoundingClientRect(), dx = (b.left + b.right) / 2 - x, dy = (b.top + b.bottom) / 2 - y;
@@ -119,6 +147,9 @@ export class Navigation {
       const cross = direction < 2 ? Math.max(0, b.left - a.right, a.left - b.right) : Math.max(0, b.top - a.bottom, a.top - b.bottom);
       return { n, main, score: main + cross * 5 };
     }).filter(x => x.main > 4).sort((a, b) => a.score - b.score);
+    if (direction === 0 && inContent && from.closest('.page-settings .panel') && !sorted[0]?.n.closest('.page-settings .panel:not([hidden])')) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(document.querySelector<HTMLElement>('main .settings-tab.active')); return; }
+    if (towardsMenu && inContent && from.closest('.admin-content') && !sorted[0]?.n.closest('.admin-content')) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(Array.from(document.querySelectorAll<HTMLElement>('.admin-nav-link.active,.admin-section-select')).find(n => this.visible(n))); return; }
     if (sorted[0]) { e.preventDefault(); e.stopImmediatePropagation(); const next = sorted[0].n, nextRow = next.closest<Virtual>('[data-list-id]'); const remembered = nextRow ? this.rowFocus.get(nextRow.dataset.listId!) : undefined; if (direction < 2 && nextRow && nextRow !== row && remembered !== undefined) nextRow.jump?.(remembered); else this.focus(next); }
+    else if (towardsMenu && (inContent || from.closest('.topline'))) { e.preventDefault(); e.stopImmediatePropagation(); const active = this.menuTarget(); if (active && this.visible(active)) this.focus(active); }
   }
 }

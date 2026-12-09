@@ -70,3 +70,13 @@
 - Decided by: User
 - Why: The top pagination buttons and visible count occupied too much of the artwork. Only discreet bottom dashes remain. The banner receives focus for direct Left/Right title selection; Down preserves access to media actions, Up returns to the menu and OK opens details. Indicators are not extra remote focus stops; pointer activation and touch swipes remain available. Position and instructions are translated for assistive technology.
 - Rests on: TV/desktop/mobile captures and browser checks for wrapping, action/menu access, OK, reduced motion, RTL direction, touch swipes and indicator activation.
+
+## 2026-12-09 · Predictable content navigation and denser operational screens
+- Decided by: User
+- Why: Up from a catalogue poster must reach search/category/sort, with the primary menu reserved for the horizontal edge. Varying poster-title heights must not make Up select a neighbour in the same row. Profile tabs retain focus on activation and use padded focus targets; compact mode reduces geometry as well as text. Administration uses grouped sections, consistent forms and compact profile rows with editing on demand. Statistics and error reports expose human-readable data instead of raw JSON.
+- Rests on: Browser checks across every first-row column, six TV/desktop density combinations, all four profile tabs, all 18 administration sections, mobile layouts, profile edit/PIN preservation and focus restoration, populated/empty statistics, period failures, error filtering and resolution, and manager-only sections. This supersedes the earlier banner-Up-to-menu behavior.
+
+## 2026-12-09 · Playback controls hide independently of focus
+- Decided by: User
+- Why: Focus-within kept the overlay visible indefinitely. Inactivity now moves focus to the player and makes controls inert; the next remote command restores the previous control without accidentally activating it. Finite media expose symmetric ten-second skips and a thumb-based timeline focus; live channels remain unseekable.
+- Rests on: Controlled-media browser checks for auto-hide, wake without activation, pause/dialog behavior, remote timeline steps, physical media-key events, live promotion and detail focus restoration; unit checks for invalid seeks, media bounds and server segment offsets.

@@ -41,7 +41,8 @@ export function virtualList(options: ListOptions) {
     columns = horizontal ? 1 : Math.max(2, Math.floor(host.clientWidth / desiredWidth));
     host.columns = columns;
     cellWidth = horizontal ? desiredWidth : host.clientWidth / columns;
-    cellHeight = (cellWidth - 20) * (options.channel ? 9 / 16 : 3 / 2) + (options.channel ? 146 : 126);
+    const metaHeight = parseFloat(styles.getPropertyValue(options.channel ? '--channel-meta-height' : '--poster-meta-height')) || (options.channel ? 146 : 126);
+    cellHeight = (cellWidth - 20) * (options.channel ? 9 / 16 : 3 / 2) + metaHeight;
     surface.style.width = horizontal ? `${options.total * cellWidth}px` : '100%';
     surface.style.height = horizontal ? `${cellHeight}px` : `${Math.ceil(options.total / columns) * cellHeight}px`;
   }

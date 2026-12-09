@@ -60,7 +60,7 @@ export function duration(seconds: number, digital = false) {
   const unit = (v: number, u: string) => { try { return number(v, { style: 'unit', unit: u, unitDisplay: 'short' }); } catch { return t(`duration.${u}`, { n: number(v) }); } };
   return h ? [unit(h, 'hour'), m ? unit(m, 'minute') : ''].filter(Boolean).join(' ') : unit(Math.max(1, m), 'minute');
 }
-export function message(raw: string): string {
+export function message(raw: string, notification = true): string {
   errorRevision(); const code = locale(), texts = errors.get(code) || {};
   // Backend messages are a separate namespace, fetched only when an error is actually shown.
   if (code !== 'en' && !errors.get(code) && !loadingErrors.has(code)) {
@@ -75,5 +75,5 @@ export function message(raw: string): string {
     const match = new RegExp('^' + pattern + '$').exec(raw);
     if (match) return interpolate(texts[source] as string, Object.fromEntries(names.map((name, i) => [name, match[i + 1]])));
   }
-  return t('error.request', { detail: raw });
+  return notification ? t('error.request', { detail: raw }) : raw;
 }

@@ -3,13 +3,14 @@ import { el, button, field, select, modal, confirm, prompt, notice, notifyError,
 import { t, date, number, message } from './i18n';
 import type { Context } from './context';
 import type { RecordData } from './types';
+import { statistics, errorReports } from './admin-reports';
 type Spec = { name: string; label: string; type?: string; options?: { value: string; label?: string; text?: string }[]; required?: boolean };
 export function form(specs: Spec[], values: RecordData, save: (values: RecordData) => Promise<unknown>) {
   const inputs = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
   const node = el('form', { class: 'settings-form', onsubmit: async (e: Event) => { e.preventDefault(); const submit = node.querySelector<HTMLButtonElement>('[type=submit]')!; submit.disabled = true; try { const data = Object.fromEntries(specs.map(s => { const i = inputs.get(s.name)!; return [s.name, s.type === 'checkbox' ? (i as HTMLInputElement).checked : s.type === 'number' ? Number(i.value) : i.value]; })); await save(data); notice('saved'); } catch (e) { notifyError(e); } finally { submit.disabled = false; } } });
   for (const s of specs) {
     const input = s.options ? select(s.label, s.options, String(values[s.name] || ''), () => {}) : s.type === 'textarea' ? el('textarea', { class: 'input', rows: 4, value: values[s.name] || '', label: s.label }) : el('input', { class: s.type === 'checkbox' ? 'checkbox' : 'input', type: s.type || 'text', value: values[s.name] ?? '', checked: !!values[s.name], required: s.required || false, label: s.label, autocomplete: s.type === 'password' ? 'new-password' : 'off' });
-    inputs.set(s.name, input); node.append(field(s.label, input));
+    inputs.set(s.name, input); const control = field(s.label, input); if (s.type === 'checkbox') control.classList.add('toggle-field'); if (s.type === 'textarea') control.classList.add('wide-field'); node.append(control);
   }
   node.append(el('button', { type: 'submit', class: 'button primary', text: 'save' })); return node;
 }
@@ -18,19 +19,35 @@ function jsonEditor(label: string, value: unknown, save: (data: any) => Promise<
   return el('details', { class: 'advanced-editor' }, el('summary', { text: label }), el('p', { class: 'muted', text: 'advanced.help' }), el('form', { onsubmit: async (e: Event) => { e.preventDefault(); try { const data = JSON.parse(input.value); await save(data); notice('saved'); } catch (e) { notifyError(e); } } }, input, el('button', { type: 'submit', class: 'button primary', text: 'save' })));
 }
 const tabs: [string, string][] = [['overview', 'overview'], ['providers', 'providers'], ['guides', 'guideSources'], ['profiles', 'profiles'], ['server', 'serverSettings'], ['integrations', 'integrations'], ['outputs', 'outputs'], ['mychannels', 'myChannels'], ['channels', 'channels'], ['parental', 'parental'], ['screentime', 'screenTime'], ['recording', 'recordings'], ['metadata', 'metadata'], ['health', 'health'], ['devices', 'devices'], ['backups', 'backups'], ['statistics', 'statistics'], ['errors', 'errorReports']];
+const groups: [string, string[]][] = [
+  ['admin.group.monitoring', ['overview', 'statistics', 'errors']],
+  ['admin.group.catalogue', ['providers', 'guides', 'channels', 'mychannels', 'metadata', 'health']],
+  ['admin.group.household', ['profiles', 'parental', 'screentime', 'devices']],
+  ['admin.group.server', ['server', 'integrations', 'outputs', 'recording', 'backups']],
+];
 export async function adminScreen(ctx: Context, view: HTMLElement, tab: string) {
   const data = await api('/api/admin', undefined, 'GET', ctx.signal);
   ctx.mount(() => {
     view.replaceChildren(el('header', { class: 'page-heading' }, el('div', {}, el('h1', { text: 'admin' }))));
-    const nav = el('nav', { class: 'admin-tabs', label: 'admin.sections' });
+    const nav = el('nav', { class: 'admin-nav', label: 'admin.sections' });
     const available = data.manager ? tabs.filter(([id]) => ['overview', 'providers', 'guides', 'metadata', 'health', 'statistics', 'errors'].includes(id)) : tabs;
-    for (const [id, label] of available) nav.append(link(label, `#/admin/${id}`, undefined, tab === id ? 'tab active' : 'tab'));
-    view.append(nav); const content = el('div', { class: 'admin-content' }); view.append(content);
+    if (!available.some(([id]) => id === tab)) tab = 'overview';
+    for (const [group, ids] of groups) {
+      const entries = ids.map(id => available.find(([key]) => key === id)).filter((entry): entry is [string, string] => !!entry);
+      if (!entries.length) continue;
+      const section = el('div', { class: 'admin-nav-group' }, el('h2', { text: group }));
+      for (const [id, label] of entries) { const entry = link(label, `#/admin/${id}`, undefined, 'admin-nav-link' + (tab === id ? ' active' : '')); if (tab === id) entry.setAttribute('aria-current', 'page'); section.append(entry); }
+      nav.append(section);
+    }
+    const mobile = select('admin.sections', available.map(([value, label]) => ({ value, label })), tab, v => ctx.go('admin/' + v)); mobile.classList.add('admin-section-select');
+    const content = el('div', { class: 'admin-section-body' }), loading = el('div', { class: 'loading', role: 'status', text: 'loading' }); content.append(loading);
+    const pane = el('section', { class: 'admin-content', 'aria-labelledby': 'admin-section-title' }, el('header', { class: 'admin-section-heading' }, el('h2', { id: 'admin-section-title', text: available.find(([id]) => id === tab)![1] })), content);
+    view.append(mobile, el('div', { class: 'admin-layout' }, nav, pane));
     const render = async () => {
       switch (tab) {
         case 'overview': {
-          const stats = data.status, grid = el('div', { class: 'stats-grid' });
-          for (const [label, value] of [['catalogue', stats.catalog?.total || 0], ['providers', data.lists.length], ['profiles', data.profiles.length], ['devices', data.devices?.length || 0], ['recordings', stats.sessions?.length || 0]] as [string, number][]) grid.append(el('article', { class: 'panel stat' }, el('span', { text: label }), live(() => number(value))));
+          const stats = data.status, grid = el('dl', { class: 'admin-summary' });
+          for (const [label, value] of [['catalogue', stats.catalog?.total || 0], ['providers', data.lists.length], ['profiles', data.profiles.length], ['devices', data.devices?.length || 0], ['recordings', stats.sessions?.length || 0]] as [string, number][]) grid.append(el('div', {}, el('dt', { text: label }), el('dd', {}, live(() => number(value)))));
           content.append(grid, el('section', { class: 'panel' }, el('h2', { text: 'status' }), el('p', { content: `Superstation ${stats.version}` }), live(() => t(stats.ffmpeg ? 'ffmpeg.available' : 'ffmpeg.unavailable'))));
           for (const session of stats.sessions || []) content.append(el('div', { class: 'panel list-entry' }, el('span', { content: session.label }), button('stop', () => api(`/api/admin/sessions/${key(session.id)}`, undefined, 'DELETE').then(ctx.refresh)))); break;
         }
@@ -51,8 +68,20 @@ export async function adminScreen(ctx: Context, view: HTMLElement, tab: string) 
         }
         case 'profiles': {
           content.append(button('profiles.add', () => modal('profiles.add', (body, close) => { body.append(form([{ name: 'name', label: 'name', required: true }, { name: 'pin', label: 'pin', type: 'password' }, { name: 'kids', label: 'kids', type: 'checkbox' }], {}, async v => { await api('/api/profiles', v); close(); ctx.refresh(); })); }), 'user', 'primary'));
-          for (const p of data.profiles) content.append(el('section', { class: 'panel' }, el('h2', { content: p.name }), form([{ name: 'name', label: 'name' }, { name: 'kids', label: 'kids', type: 'checkbox' }, { name: 'manager', label: 'manager', type: 'checkbox' }, { name: 'priority', label: 'priority', type: 'checkbox' }, { name: 'pin', label: 'pin', type: 'password' }], p, v => { const { pin, ...patch } = v; if (pin) patch.pin = pin; return api(`/api/admin/profiles/${key(p.id)}`, patch, 'PUT'); }), jsonEditor('advanced.profile', p, v => { const { pin, ...patch } = v; if (pin) patch.pin = pin; return api(`/api/admin/profiles/${key(p.id)}`, patch, 'PUT'); }),
-            p.id !== ctx.me.id ? button('delete', async () => { if (await confirm()) await api(`/api/admin/profiles/${key(p.id)}`, undefined, 'DELETE').then(ctx.refresh); }) : null)); break;
+          const list = el('div', { class: 'admin-profile-list' });
+          for (const p of data.profiles) {
+            const edit = button('edit', () => modal('profiles.edit', (body, close) => {
+              body.append(form([{ name: 'name', label: 'name', required: true }, { name: 'pin', label: 'profile.newPin', type: 'password' }, ...(!p.admin ? [{ name: 'kids', label: 'kids', type: 'checkbox' }, { name: 'manager', label: 'manager', type: 'checkbox' }] : []), { name: 'priority', label: 'priority', type: 'checkbox' }], p, async v => {
+                const { pin, ...patch } = v; if (pin) patch.pin = pin;
+                await api(`/api/admin/profiles/${key(p.id)}`, patch, 'PUT'); close(); ctx.refresh();
+              }), el('p', { class: 'muted', text: 'profiles.pinHelp' }));
+            }), 'settings'); edit.dataset.focusId = 'edit-profile-' + p.id;
+            const roles = [p.admin ? 'admin' : p.manager ? 'manager' : p.kids ? 'kids' : 'profiles.standard', ...(p.priority ? ['priority'] : []), ...(p.hasPin ? ['profiles.locked'] : [])];
+            list.append(el('article', { class: 'admin-profile-row' }, el('span', { class: 'avatar', content: String(p.name).slice(0, 1), 'aria-hidden': true }),
+              el('div', { class: 'profile-row-copy' }, el('h3', { content: p.name }), el('div', { class: 'profile-roles' }, ...roles.map(role => el('span', { text: role })))),
+              el('div', { class: 'actions' }, edit, p.id !== ctx.me.id ? button('delete', async () => { if (await confirm()) await api(`/api/admin/profiles/${key(p.id)}`, undefined, 'DELETE').then(ctx.refresh); }, 'close') : null)));
+          }
+          content.append(list); break;
         }
         case 'server': {
           content.append(el('section', { class: 'panel' }, el('h2', { text: 'serverSettings' }), form([
@@ -100,8 +129,8 @@ export async function adminScreen(ctx: Context, view: HTMLElement, tab: string) 
         case 'metadata': {
           for (const [path, label] of [['tmdb/enrich', 'metadata.enrich'], ['tmdb/episodes', 'metadata.episodes'], ['tmdb/fixes', 'metadata.fixes'], ['tmdb/survey', 'metadata.survey'], ['tmdb/extras', 'metadata.extras'], ['people', 'metadata.people'], ['smart/refresh', 'metadata.smart'], ['mdblist/fill', 'metadata.ratings']]) content.append(el('section', { class: 'panel list-entry' }, el('h2', { text: label }), button('start', () => api(`/api/admin/${path}`, {}).then(() => notice('task.started'))), !path.endsWith('refresh') && !path.endsWith('fill') ? button('stop', () => api(`/api/admin/${path}`, undefined, 'DELETE').then(() => notice('task.stopped'))) : null)); break;
         }
-        case 'statistics': await report(ctx, content, '/api/admin/stats', 'statistics'); break;
-        case 'errors': await report(ctx, content, '/api/admin/errors', 'errorReports'); break;
+        case 'statistics': await statistics(ctx, content); break;
+        case 'errors': await errorReports(ctx, content); break;
         case 'health': {
           const d = await api('/api/admin/health', undefined, 'GET', ctx.signal); ctx.mount(() => { content.append(jsonEditor('advanced.health', d.settings || d.config || {}, v => api('/api/admin/health', v, 'PUT'))); for (const l of data.lists) content.append(el('section', { class: 'panel list-entry' }, el('h2', { content: l.name }), button('health.check', () => api(`/api/admin/health/lists/${key(l.id)}/check`, {}).then(() => notice('task.started'))), button('stop', () => api(`/api/admin/health/lists/${key(l.id)}/check`, undefined, 'DELETE').then(() => notice('task.stopped'))))); }); break;
         }
@@ -113,7 +142,7 @@ export async function adminScreen(ctx: Context, view: HTMLElement, tab: string) 
         }
       }
     };
-    void render().catch(notifyError);
+    void render().then(() => ctx.mount(() => { loading.remove(); const primary = content.querySelector<HTMLElement>(':scope > .button.primary'); if (primary) pane.querySelector('.admin-section-heading')!.append(primary); if (!content.childElementCount) content.append(el('div', { class: 'empty' }, el('h3', { text: 'admin.empty' }))); })).catch(error => ctx.mount(() => { loading.remove(); notifyError(error); content.append(button('retry', ctx.refresh)); }));
   });
 }
 async function provider(ctx: Context, item: RecordData = {}) {
@@ -155,7 +184,6 @@ function dataProfiles(ctx: Context) { return ctx.boot.profiles.map((p: any) => (
 function webhookForm(ctx: Context, events: any[], hook: RecordData = {}) { return modal('webhooks.create', (body, close) => {
   body.append(form([{ name: 'name', label: 'name' }, { name: 'url', label: 'url', type: 'url', required: true }, { name: 'event', label: 'event', options: (events || []).map(x => ({ value: typeof x === 'string' ? x : x.id, text: typeof x === 'string' ? x : x.name })) }, { name: 'enabled', label: 'enabled', type: 'checkbox' }], { enabled: true, ...hook }, async v => { await api(hook.id ? `/api/admin/webhooks/${key(hook.id)}` : '/api/admin/webhooks', { ...v, events: [v.event] }, hook.id ? 'PUT' : 'POST'); close(); ctx.refresh(); }));
 }); }
-async function report(ctx: Context, target: HTMLElement, endpoint: string, label: string) { const data = await api(endpoint, undefined, 'GET', ctx.signal); ctx.mount(() => { target.append(el('section', { class: 'panel' }, el('h2', { text: label }), el('pre', { class: 'report', content: JSON.stringify(data, null, 2) }))); }); }
 async function channelEditor(ctx: Context, target: HTMLElement) {
   const data = await api('/api/admin/channels?n=100', undefined, 'GET', ctx.signal);
   ctx.mount(() => { for (const c of data.items || data.channels || []) target.append(el('section', { class: 'panel' }, el('h3', { content: c.n || c.name }), form([{ name: 'n', label: 'name' }, { name: 'g', label: 'category' }, { name: 'num', label: 'channelNumber', type: 'number' }, { name: 'eo', label: 'guideChannel' }, { name: 'logo', label: 'logo', type: 'url' }, { name: 'hide', label: 'hidden', type: 'checkbox' }], { num: c.no, ...c }, v => api(`/api/admin/channels/${key(c.k)}`, v, 'PUT')), jsonEditor('advanced.channel', c, v => api(`/api/admin/channels/${key(c.k)}`, v, 'PUT')))); });
