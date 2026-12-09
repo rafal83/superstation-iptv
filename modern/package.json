@@ -1,0 +1,7 @@
+{
+  "name": "superstation-modern",
+  "private": true,
+  "scripts": { "build": "node check-i18n.mjs && node build.mjs", "check": "tsc --noEmit && node check-i18n.mjs", "test": "node --test tests/*.test.mjs" },
+  "dependencies": { "solid-js": "1.9.9" },
+  "devDependencies": { "esbuild": "0.28.2", "typescript": "5.9.3", "@playwright/test": "1.65.2" }
+}

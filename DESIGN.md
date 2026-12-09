@@ -1,0 +1,77 @@
+---
+name: Superstation Modern
+description: A cinematic, remote-first interface with quiet operational screens.
+colors:
+  background: '#080808'
+  surface: '#161616'
+  raised: '#242424'
+  text: '#ffffff'
+  secondary: '#b3b3b3'
+  accent: '#e50914'
+  border: '#323232'
+typography:
+  body:
+    fontFamily: 'Schibsted, system-ui, sans-serif'
+    fontSize: '1rem'
+    lineHeight: 1.5
+  display:
+    fontFamily: 'Schibsted, system-ui, sans-serif'
+    fontSize: '4.25rem'
+    fontWeight: 650
+    lineHeight: 1.05
+    letterSpacing: '-0.03em'
+rounded:
+  control: '10px'
+  surface: '14px'
+spacing:
+  compact: '8px'
+  control: '12px'
+  related: '16px'
+  section: '32px'
+---
+
+## Overview
+
+Modern is an operational media application. Real artwork supplies the visual character; the interface makes selection and playback clear. Use deep black surfaces, vivid cinematic red and white controls. The Modern palette follows the requested Netflix-inspired colour direction; the saved Legacy brand configuration remains unchanged.
+
+## Colors
+
+The dark ground supports viewing in a dim room. Red identifies the primary action and selection. White focus outlines remain distinct from selected states. White button labels on #e50914 have 4.79:1 contrast; the primary hover colour is the darker #c90812. Secondary text must remain readable over artwork; use directional image scrims instead of blur. State colours communicate errors or status, never decoration.
+
+## Typography
+
+Use the bundled Schibsted font throughout. Hero titles use the display scale; task headings use 2–2.5rem. Button labels and poster titles remain readable at TV distance. Long titles can occupy two lines. All authored words come from language dictionaries; media names remain provider data.
+
+## Layout
+
+A compact, expanding rail contains primary destinations. Secondary features are grouped on More. On phones, a five-destination bottom dock remains available while browsing; the drawer is optional. Profile settings contain the interface-language selector. Preferences use section tabs rather than one long form.
+
+Horizontal lists and catalogue grids share CSS geometry tokens with the virtual renderer. Keep an adjacent poster partly visible to communicate horizontal continuation. TV, desktop and mobile layouts must be checked with real catalogue artwork.
+
+Profile settings expose Compact (80%), Balanced (90%) and Large (100%) interface sizes through the shared profile preference. Compact reduces typography, poster widths and padding, with 44px minimum action targets. Avoid oversized controls solely because the screen is a TV.
+
+Live metadata describes the current EPG programme: title, start/end times, duration and elapsed progress. A channel never receives a fictional total runtime. Keep unavailable guide information explicit.
+
+## Elevation & Depth
+
+Use surface contrast and a full border for operational panels. Limit shadows to genuinely floating surfaces. No decorative blur or coloured halo.
+
+## Shapes
+
+Controls use 10px radii, surfaces 14px, and poster artwork 12px. Authored SVG icons share a consistent stroke. Reserve circular shapes for actual progress or loading state.
+
+## Components
+
+Primary actions have a solid accent fill. Keyboard focus uses a 3–4px outline, with a small poster scale change. Remote focus must remain visible and restore by route and list index. Saved lists, likes, dislikes, queues and followed series have persistent icon, label and aria-pressed states. Optimistic changes roll back on failure. Navigation transitions last 180ms; opening a poster into its detail backdrop lasts 260ms. Interrupt motion on a new command and honour both system and profile reduced-motion preferences. Dialogs protect focus only for interrupted tasks; drawers and settings stay navigable without a pointer.
+
+Detail arrival focuses Play/Resume/Watch live. In the TV rail, Up/Down remain within the menu; Enter loads while retaining that focus, and Right enters the selected destination. Background rendering must never take focus away from the rail. Catalogue categories, sort order and selection survive returning and reload.
+
+The featured carousel contains six films/series, changes manually and keeps controls stationary while artwork moves for 300ms. Row pagination scrolls continuously for 280ms. Live detail backgrounds play a muted stream that is promoted into the main player without a second connection; films/series use a trailer instead.
+
+## Do's and Don'ts
+
+- Retain focus, selections and unsaved form values during language changes.
+- Keep profile controls and every primary navigation target visible at supported sizes.
+- Use real art and real API state.
+- The featured title may have a delayed, muted background trailer, as explicitly requested by the user. Preserve readable foreground copy, manual pause/sound controls and the poster fallback; suspend it offscreen or behind the player and respect reduced motion/data saver.
+- Do not add a permanent language selector, decorative text above headings, imitation proof, unrelated autoplaying decoration or a new identity for each screen.

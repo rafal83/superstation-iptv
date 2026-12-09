@@ -1,4 +1,11 @@
 # Superstation IPTV — Node.js + ffmpeg, nothing else.
+FROM node:22-alpine AS modern-build
+WORKDIR /modern
+COPY modern/package*.json ./
+RUN npm ci --no-audit --no-fund
+COPY modern ./
+RUN npm run build
+
 FROM node:22-alpine
 
 # (What a registry shows beside the image.)
@@ -18,6 +25,10 @@ COPY lib ./lib
 COPY web ./web
 COPY public ./public
 COPY extension ./extension
+COPY modern/lang ./modern/lang
+COPY modern/legacy-switch.js ./modern/legacy-switch.js
+COPY modern/sw.js ./modern/sw.js
+COPY --from=modern-build /modern/dist ./modern/dist
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /data && chown node:node /data
 

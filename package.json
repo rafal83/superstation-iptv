@@ -7,6 +7,8 @@
   "repository": { "type": "git", "url": "git+https://github.com/austin-72/superstation-iptv.git" },
   "main": "server.js",
   "scripts": {
+    "build:modern": "npm --prefix modern ci --no-audit --no-fund && npm --prefix modern run build",
+    "check:modern": "npm --prefix modern run check",
     "start": "node server.js",
     "test": "node test/run.js"
   },

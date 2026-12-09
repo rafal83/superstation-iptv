@@ -1,0 +1,148 @@
+import { createRoot, getOwner, runWithOwner, onCleanup, createEffect } from 'solid-js';
+import { api, ApiError, key, deviceId, setCookie, setConnection } from './api';
+import { initI18n, t, languages, changeLanguage, locale, duration, number, onLanguage } from './i18n';
+import { el, button, link, field, select, prompt, notifyError, notice, modal, live, icon } from './dom';
+import { Navigation } from './navigation';
+import { Catalog } from './catalog';
+import { Player } from './player';
+import { screens } from './screens';
+import { downloads } from './extras';
+import { PersonalState } from './personal-state';
+import { capturePoster, cancelMotion, presentView } from './motion';
+import type { Context } from './context';
+import type { Item, Profile, RecordData } from './types';
+const app = document.getElementById('app')!;
+let ctx: Context, routeDispose: (() => void) | undefined, shellDispose: (() => void) | undefined, authDispose: (() => void) | undefined;
+let currentRoute = '', routeAbort: AbortController | undefined, eventSource: EventSource | undefined, main: HTMLElement;
+const nav = new Navigation(() => { if (history.length > 1 && currentRoute !== '#/home') history.back(); else if (currentRoute !== '#/home') go('home'); else exitTV(); });
+function exitTV() { const w = window as any; if (w.TvApp?.exit) w.TvApp.exit(); else if (w.tizen?.application) w.tizen.application.getCurrentApplication().exit(); else if (w.PalmSystem?.platformBack) w.PalmSystem.platformBack(); }
+function go(path: string) { const hash = '#/' + path; if (location.hash === hash) render(); else location.hash = hash; }
+async function reloadMe() { const [me, follow] = await Promise.all([api('/api/me'), api('/api/series-follow').catch(() => undefined)]); ctx.me = me.profile; ctx.personal.replace(me.data, follow); ctx.settings = me.settings; document.documentElement.classList.toggle('reduce-motion', !!ctx.data.prefs.reduceMotion); }
+function open(item: Item) { capturePoster(item); go((item.t === 'live' || item.t === 'radio' ? 'channel/' : 'title/') + key(item.t === 'episode' ? item.sk || item.k : item.k)); }
+function render() {
+  if (!ctx || !main) return;
+  const previous = currentRoute; const backwards = /^(title|channel)\//.test(previous.replace(/^#\//, '')); cancelMotion();
+  nav.save(currentRoute); routeAbort?.abort(); routeDispose?.();
+  const route = location.hash || '#/home', [path, query] = route.replace(/^#\/?/, '').split('?'), [name, ...raw] = path.split('/'), args = raw.map(decodeURIComponent), params = new URLSearchParams(query);
+  currentRoute = route; routeAbort = new AbortController(); ctx.signal = routeAbort.signal;
+  main.className = 'view page-' + name; document.body.dataset.page = name;
+  const primary = ['home', 'live', 'guide', 'movies', 'series', 'mine', 'search', 'settings'];
+  for (const a of Array.from(document.querySelectorAll<HTMLAnchorElement>('.sidebar a[data-page], .mobile-nav a[data-page]'))) { const active = a.dataset.page === name || (a.dataset.page === 'more' && !primary.includes(name) && name !== 'title' && name !== 'channel'); a.classList.toggle('active', active); if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  main.replaceChildren();
+  routeDispose = createRoot(dispose => {
+    const owner = getOwner(); let active = true; onCleanup(() => { active = false; });
+    ctx.mount = fn => { if (active) runWithOwner(owner, fn); };
+    const routeCtx: Context = Object.assign(Object.create(ctx), { mount: ctx.mount, signal: ctx.signal });
+    const loading = el('div', { class: 'loading', role: 'status', text: 'loading' }); main.append(loading);
+    try { const result = screens[name] ? screens[name](routeCtx, main, args, params) : screens.home(routeCtx, main, [], params);
+      Promise.resolve(result).then(() => { if (!active) return; loading.remove(); requestAnimationFrame(() => { if (active) { nav.restore(route); if (previous !== route) presentView(main, name === 'title' || name === 'channel', backwards); } }); }).catch(error => { if (!active || error?.name === 'AbortError') return; loading.remove(); notifyError(error); main.append(button('retry', render)); });
+      if (result === undefined) loading.remove();
+    } catch (e) { loading.remove(); notifyError(e); }
+    return dispose;
+  });
+}
+function toggleDrawer(open: boolean, returnFocus = true) {
+  document.body.classList.toggle('sidebar-open', open);
+  const button = document.getElementById('menu-toggle'); button?.setAttribute('aria-expanded', String(open));
+  for (const id of ['main', 'mobile-nav']) { const element = document.getElementById(id); if (element) (element as HTMLElement & { inert: boolean }).inert = open; }
+  if (open) (document.querySelector<HTMLElement>('.sidebar .nav-link.active') || document.querySelector<HTMLElement>('.sidebar .nav-link'))?.focus();
+  else if (returnFocus && window.innerWidth <= 600) button?.focus();
+}
+function shell() {
+  shellDispose?.(); authDispose?.();
+  shellDispose = createRoot(dispose => {
+    const brand = el('a', { class: 'brand', href: '#/home', 'aria-label': ctx.settings.brand?.name || 'Superstation' }, el('span', { class: 'brand-mark', 'aria-hidden': 'true' }, icon('play')), el('span', { class: 'brand-copy', content: ctx.settings.brand?.name || 'Superstation' }), el('small', { text: 'modern' }));
+    const side = el('aside', { class: 'sidebar', label: 'navigation' }, brand, el('nav', { class: 'primary-nav', label: 'navigation' }));
+    const links: [string, string, string][] = [['search', 'search', 'search'], ['home', 'home', 'home'], ['live', 'liveTV', 'live'], ['guide', 'guide', 'guide'], ['movies', 'movies', 'film'], ['series', 'series', 'series'], ['mine', 'myList', 'list'], ['more', 'more', 'dots']];
+    for (const [path, label, symbol] of links) { if (ctx.settings.off?.[path]) continue; const a = link(label, '#/' + path, symbol, 'nav-link'); a.dataset.page = path; a.dataset.focusId = 'nav-' + path; createEffect(() => { a.setAttribute('aria-label', t(label)); a.setAttribute('title', t(label)); }); side.querySelector('nav')!.append(a); }
+    const profileButton = el('button', { type: 'button', class: 'profile-button', label: 'profile', 'data-focus-id': 'profile', onclick: () => go('settings?section=profile') }, el('span', { class: 'avatar', content: ctx.me.name.slice(0, 1) }), el('span', { class: 'profile-copy', content: ctx.me.name })); side.append(profileButton);
+    createEffect(() => {
+      const prefs = ctx.personal.read().prefs || {}, root = document.documentElement;
+      root.classList.toggle('reduce-motion', !!prefs.reduceMotion); if (prefs.reduceMotion) cancelMotion();
+      const scale = Math.max(.75, Math.min(1.25, Number(prefs.uiScale) || 1));
+      root.style.setProperty('--ui-scale', String(scale)); root.dataset.density = scale < .9 ? 'compact' : scale < 1 ? 'balanced' : 'comfortable';
+    });
+    main = el('main', { class: 'view', id: 'main', tabindex: -1 });
+    const menuButton = el('button', { type: 'button', id: 'menu-toggle', class: 'menu-toggle icon-button', label: 'navigation', 'aria-controls': 'main-navigation', 'aria-expanded': 'false', onclick: () => toggleDrawer(!document.body.classList.contains('sidebar-open')) }, icon('menu'));
+    side.id = 'main-navigation';
+    const header = el('header', { class: 'topline' }, menuButton, el('a', { class: 'wordmark', href: '#/home', content: ctx.settings.brand?.name || 'Superstation' }), el('div', { class: 'topline-actions' }, el('a', { href: '#/alerts', class: 'icon-button', label: 'alerts' }, icon('bell')), el('a', { href: '#/settings?section=profile', class: 'header-profile', label: 'profile' }, el('span', { class: 'avatar', content: ctx.me.name.slice(0, 1) }))));
+    const dock = el('nav', { class: 'mobile-nav', id: 'mobile-nav', label: 'navigation' });
+    for (const [path, label, symbol] of [['home', 'home', 'home'], ['live', 'liveTV', 'live'], ['search', 'search', 'search'], ['more', 'more', 'dots'], ['settings?section=profile', 'profile', 'user']]) { const a = link(label, '#/' + path, symbol, 'dock-link'); a.dataset.page = path.split('?')[0]; a.dataset.focusId = 'dock-' + path; dock.append(a); }
+    const backdrop = el('button', { type: 'button', id: 'nav-backdrop', class: 'nav-backdrop', label: 'navigation.close', tabindex: -1, onclick: () => toggleDrawer(false) });
+    side.append(el('button', { type: 'button', class: 'drawer-close icon-button', label: 'navigation.close', onclick: () => toggleDrawer(false) }, icon('close')));
+    app.replaceChildren(el('a', { class: 'skip-link', href: '#main', text: 'skipContent' }), backdrop, side, header, main, dock); app.removeAttribute('aria-busy');
+    if (ctx.settings.brand?.accent && /^#[a-f0-9]{6}$/i.test(ctx.settings.brand.accent)) { document.documentElement.style.setProperty('--brand-accent', ctx.settings.brand.accent); }
+    return dispose;
+  });
+  render();
+}
+async function enter() {
+  eventSource?.close(); ctx?.catalog?.destroy(); await ctx?.player?.destroy();
+  const boot = await api('/api/boot');
+  const [state, follow] = await Promise.all([api('/api/me'), api('/api/series-follow').catch(() => undefined)]);
+  const personal = new PersonalState(state.data, follow);
+  nav.profile(state.profile.id);
+  const catalog = new Catalog();
+  ctx = { boot, me: state.profile, get data() { return personal.read(); }, set data(data) { personal.replace(data); }, personal, settings: state.settings, catalog, signal: new AbortController().signal, mount: fn => fn(), go, refresh: render, reloadMe, open, selectProfile: () => { void profiles(); }, player: undefined as any };
+  ctx.player = new Player(() => ctx.data.prefs || {}, () => ctx.data.progress || {});
+  ctx.player.onProgress = (k, value) => personal.progress(k, value);
+  ctx.player.onStop = () => { nav.restore(currentRoute); };
+  ctx.player.onPresence = playing => { if (ctx.player.conn) void api('/api/presence', { conn: ctx.player.conn, playing }).catch(() => {}); };
+  ctx.player.onStarted = item => { if (ctx.data.queue?.some((q: any) => q.k === item.k || q.k === item.sk)) void api('/api/queue', { op: 'played', k: item.k, sk: item.sk }).then(d => { personal.update({ queue: d.queue }); }); };
+  ctx.player.onNext = () => { if (!ctx.data.prefs.autoplayNext) return; const next = ctx.data.queue?.[0], current = ctx.player.item; if (next) void catalog.detail(next.k).then(it => ctx.player.play(it)); else if (current?.sk) void catalog.detail(current.sk).then(show => { const episodes = show.episodes || [], index = episodes.findIndex(e => e.k === current.k); if (episodes[index + 1]) return ctx.player.play(episodes[index + 1]); }); };
+  await catalog.load(); shell(); connect();
+  let pending = 0;
+  catalog.onLoad(() => { if (document.body.dataset.page !== 'home') return; clearTimeout(pending); pending = window.setTimeout(render, 500); });
+}
+function connect() {
+  eventSource?.close();
+  eventSource = new EventSource(`/api/events?device=${key(deviceId)}&name=${key(navigator.userAgent.includes('Android') ? 'Superstation Modern TV' : 'Superstation Modern')}`);
+  eventSource.addEventListener('hello', e => { ctx.player.conn = JSON.parse((e as MessageEvent).data).conn; setConnection(ctx.player.conn); });
+  eventSource.addEventListener('data', () => { void reloadMe().catch(notifyError); });
+  eventSource.addEventListener('progress', e => { const d = JSON.parse((e as MessageEvent).data); ctx.personal.progress(d.k, d.rec); });
+  eventSource.addEventListener('catalog', () => { void ctx.catalog.load().catch(notifyError); });
+  eventSource.addEventListener('command', e => { const c = JSON.parse((e as MessageEvent).data); void command(c).catch(notifyError); });
+  eventSource.addEventListener('time-up', () => { void ctx.player.stop(); notice('parental.timeUp', true); });
+  eventSource.addEventListener('screentime', e => { const state = JSON.parse((e as MessageEvent).data); if (state.stop) { void ctx.player.stop(); notice('parental.timeUp', true); } });
+  eventSource.addEventListener('remote-ask', e => { const request = JSON.parse((e as MessageEvent).data); void modal('remote.permission', (body, close) => { body.append(el('p', { content: request.from + ' · ' + request.device }), button('allow', async () => { await api(`/api/remote-ask/${key(request.id)}`, { ok: true }); close(); }), button('deny', async () => { await api(`/api/remote-ask/${key(request.id)}`, { ok: false }); close(); })); }); });
+  eventSource.addEventListener('kicked', () => { void ctx.player.stop(); notice('playback.takenOver', true); });
+}
+async function command(c: RecordData) {
+  const p = ctx.player, video = p.video;
+  if (c.cmd === 'key') { if (c.key === 'Enter') (document.activeElement as HTMLElement)?.click(); else document.dispatchEvent(new KeyboardEvent('keydown', { key: c.key, bubbles: true })); }
+  else if (c.cmd === 'nav') go(c.to + (c.q ? '?q=' + key(c.q) : ''));
+  else if (c.cmd === 'stop' || c.cmd === 'takeover') await p.stop();
+  else if (c.cmd === 'play' && c.k) await p.play(await ctx.catalog.detail(c.k), { start: c.pos || 0 });
+  else if (c.cmd === 'toggle') await p.toggle(); else if (c.cmd === 'pause') video?.pause(); else if (c.cmd === 'resume') await video?.play();
+  else if (c.cmd === 'seek') await p.seek(c.pos); else if (c.cmd === 'skip') await p.seek(p.position + c.d);
+  else if (c.cmd === 'volume' && video) video.volume = Math.max(0, Math.min(1, c.v)); else if (c.cmd === 'mute' && video) video.muted = !video.muted;
+}
+async function profiles() {
+  if (ctx?.player) await ctx.player.stop();
+  const boot = await api('/api/boot');
+  authDispose?.(); routeDispose?.(); shellDispose?.();
+  authDispose = createRoot(dispose => {
+    const grid = el('div', { class: 'profiles-grid' });
+    for (const p of [...boot.profiles, ...(boot.guest ? [boot.guest] : [])] as Profile[]) grid.append(el('button', { type: 'button', class: 'profile-card', onclick: async () => { try { const pin = p.hasPin ? await prompt('profile.pin', 'password') : undefined; if (pin === null) return; await api(`/api/profiles/${key(p.id)}/select`, { pin, remember: true }); await enter(); } catch (e) { notifyError(e); } } }, el('span', { class: 'avatar large', content: p.name.slice(0, 1) }), el('strong', { content: p.name }), p.hasPin ? el('span', { text: 'locked' }) : null));
+    grid.append(button('profiles.add', async () => { const name = await prompt('name'); if (name) { await api('/api/profiles', { name }); await profiles(); } }, 'list', 'glass'));
+    app.replaceChildren(el('main', { class: 'auth-screen' }, el('h1', { text: 'whoWatching' }), grid)); app.removeAttribute('aria-busy'); return dispose;
+  });
+}
+function auth(setup: boolean, brand: string) {
+  authDispose?.(); authDispose = createRoot(dispose => {
+    const password = el('input', { class: 'input', type: 'password', label: 'password', required: true, autocomplete: setup ? 'new-password' : 'current-password' });
+    const name = el('input', { class: 'input', label: 'name', value: '', required: true, autocomplete: 'name' });
+    const pin = el('input', { class: 'input', type: 'password', label: 'pin', pattern: '[0-9]{4,8}', inputmode: 'numeric', required: true, autocomplete: 'new-password' });
+    const form = el('form', { class: 'auth-form panel', onsubmit: async (e: Event) => { e.preventDefault(); const b = form.querySelector('button')!; b.disabled = true; try { await api(setup ? '/api/setup' : '/api/login', setup ? { password: password.value, name: name.value, pin: pin.value } : { password: password.value }); setCookie('iptv_ui', 'modern'); const boot = await api('/api/boot'); if (boot.current) await enter(); else await profiles(); } catch (e) { notifyError(e); } finally { b.disabled = false; } } }, el('h1', { content: brand }), el('p', { text: setup ? 'setup.welcome' : 'signIn.welcome' }), setup ? field('name', name) : null, setup ? field('pin', pin) : null, field('password', password), el('button', { type: 'submit', class: 'button primary', text: setup ? 'setup.create' : 'signIn' }), link('legacy', '/legacy', undefined, 'button glass'));
+    app.replaceChildren(el('main', { class: 'auth-screen' }, form)); app.removeAttribute('aria-busy'); return dispose;
+  });
+}
+window.addEventListener('hashchange', () => { toggleDrawer(false, false); if (ctx?.me && main?.isConnected) render(); });
+window.addEventListener('pagehide', () => { if (ctx) nav.save(currentRoute); eventSource?.close(); void ctx?.player?.stop(); });
+void (async () => { await initI18n(); if ('serviceWorker' in navigator && window.isSecureContext) { void navigator.serviceWorker.register('/modern/sw.js', { scope: '/modern' }).then(() => navigator.serviceWorker.ready).then(registration => { const send = () => registration.active?.postMessage({ type: 'language', code: locale() }); send(); onLanguage(send); }).catch(() => {}); } const info = await api('/api/modern/bootstrap'); if (!info.signedIn) auth(info.setup, info.brand); else { const boot = await api('/api/boot'); if (boot.current) await enter(); else await profiles(); } })().catch(error => { createRoot(() => {
+  const owner = getOwner(), view = el('main', { class: 'view' });
+  app.replaceChildren(view); app.removeAttribute('aria-busy');
+  const offline = { mount: (fn: () => void) => runWithOwner(owner, fn), refresh: () => { void downloads(offline, view).catch(notifyError); } };
+  if (error instanceof TypeError || navigator.onLine === false) { void downloads(offline, view).then(() => runWithOwner(owner, () => { view.prepend(el('p', { class: 'panel', text: 'offline' })); view.append(button('retry', () => location.reload())); })).catch(notifyError); }
+  else { view.append(el('h1', { text: 'error.startup' }), button('retry', () => location.reload()), link('legacy', '/legacy', undefined, 'button')); notifyError(error); }
+}); });

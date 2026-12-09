@@ -46,6 +46,9 @@ const Titles = require('./lib/titles');
 const Smart = require('./lib/smartcats');
 const { cssFallbacks } = require('./lib/cssfallbacks');
 const { I18n } = require('./lib/i18n');
+const { Modern, frontend } = require('./lib/modern');
+const { localizeMetadata } = require('./lib/modern-metadata');
+const { catchupAddress } = require('./lib/modern-catchup');
 const { Accounts } = require('./lib/accounts');
 const { UserData } = require('./lib/userdata');
 const { Hub, Social } = require('./lib/social');
@@ -967,6 +970,16 @@ route('GET', '/api/boot', (req, res, p, q, ctx) => ({
   languages: L.list ? L.list() : [],
   uiLangs: langs().list(), // (the languages the app itself can be shown in: Settings → This device)
 }), 'site');
+route('GET', '/api/modern/bootstrap', (req, res, p, q, ctx) => ({
+  setup: !!accounts.d.site.setup, signedIn: !!ctx.sess,
+  brand: settings().brand.name || 'Superstation IPTV',
+}), 'public');
+route('GET', '/api/modern/catchup/:k', (req, res, p, q, ctx) => {
+  const it = item(ctx, p.k);
+  const url = catchupAddress(it, Number(q.get('from')), Number(q.get('to')));
+  if (!url || !relayable(it, url)) throw new HttpError(404, 'No catch-up is available for that programme.');
+  return { url, duration: Math.max(0, (Number(q.get('to')) - Number(q.get('from'))) / 1000) };
+});
 route('POST', '/api/profiles', async (req, res, p, q, ctx) => {
   const b = await readObj(req);
   const prof = accounts.create(b, ctx.sess, settings());
@@ -1119,6 +1132,9 @@ route('GET', '/api/item/:k', async (req, res, p, q, ctx) => {
   if (it.sk) { const show = catalog.get(it.sk); if (show) out.show = { k: show.k, n: show.n, i: show.logo || '' }; }
   // Others in the household who watched it.
   out.watchedBy = accounts.profiles.filter((x) => x.id !== prof.id && userdata.of(x.id).data.history.some((h) => h.k === it.k || h.sk === it.k)).map((x) => x.id);
+  // Request-scoped text only. Never change household metadata, matches, parental ratings or content-language filters.
+  const locale = q.get('locale');
+  if (locale && modern.languageList().some(l => l.code === locale)) await localizeMetadata(tmdb, it, out, locale, q.has('season') ? Number(q.get('season')) : undefined).catch(() => {});
   return out;
 });
 /** A YouTube video id from what a provider sends as its trailer (an id, or a link to it): '' if neither. */
@@ -1135,7 +1151,9 @@ route('GET', '/api/trailers', async (req, res, p, q, ctx) => {
     let it;
     try { it = item(ctx, k); } catch { return; }
     if (it.t !== 'movie' && it.t !== 'show') return;
-    const tr = youtubeId(it.tr) || (tmdb.enabled() ? await tmdb.trailer(it).catch(() => '') : '');
+    const locale = q.get('locale');
+    const language = locale && modern.languageList().some(l => l.code === locale) ? locale : undefined;
+    const tr = (language && tmdb.enabled() ? await tmdb.trailer(it, language).catch(() => '') : '') || youtubeId(it.tr) || (tmdb.enabled() ? await tmdb.trailer(it).catch(() => '') : '');
     if (tr) out[k] = { v: tr, p: String(it.plot || '').slice(0, 320) };
   }));
   return out;
@@ -4366,6 +4384,7 @@ function exportXmltv(req, res) {
 // ---------------------------------------------------------------- web app (built from web/ on start)
 const WEB = path.join(cfg.root, 'web');
 const PUBLIC = path.join(cfg.root, 'public');
+const modern = new Modern(cfg.root);
 let bundle = null;
 // The app in other languages (lib/i18n.js): one file each in web/lang.
 let i18n = null;
@@ -4396,7 +4415,7 @@ function appHtml(req) {
   const s = settings();
   const brand = s.brand || {};
   const esc = (x) => String(x || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  return langs().page(b.html, langs().pick(req)).replace(/__V__/g, b.v).replace(/__BRAND__/g, esc(brand.name)).replace('__ACCENT__', /^#[0-9a-f]{6}$/i.test(brand.accent || '') ? `<style>:root{--brand:${brand.accent}}</style>` : '');
+  return langs().page(b.html, langs().pick(req)).replace(/__V__/g, b.v).replace(/__BRAND__/g, esc(brand.name)).replace('__ACCENT__', /^#[0-9a-f]{6}$/i.test(brand.accent || '') ? `<style>:root{--brand:${brand.accent}}</style>` : '').replace('</body>', '<script src="/modern/legacy-switch.js" defer></script></body>');
 }
 const LOGIN_HTML = () => fs.readFileSync(path.join(WEB, 'login.html'), 'utf8');
 const SETUP_HTML = () => fs.readFileSync(path.join(WEB, 'setup.html'), 'utf8');
@@ -4411,7 +4430,7 @@ const SETUP_HTML = () => fs.readFileSync(path.join(WEB, 'setup.html'), 'utf8');
  */
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval' blob: https://www.gstatic.com",
+  "script-src 'self' 'wasm-unsafe-eval' blob: https://www.gstatic.com https://www.youtube.com/iframe_api https://www.youtube.com/s/player/",
   "style-src 'self' 'unsafe-inline'",
   'img-src * data: blob:',
   'media-src * data: blob:',
@@ -4572,6 +4591,22 @@ async function handle(req, res) {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed');
 
+    // Both presentations use the very same same-origin session and APIs. Modern never imports Legacy assets.
+    const resource = modern.resource(pathname);
+    if (resource) {
+      if (pathname === '/modern/sw.js') res.setHeader('Service-Worker-Allowed', '/modern');
+      if (resource.file) return serveFile(req, res, resource.file, { type: resource.type, cache: 'no-cache' });
+      return sendText(res, 200, resource.body, resource.type, { 'Cache-Control': 'no-cache' });
+    }
+    if (pathname === '/modern' || pathname === '/legacy' || pathname === '/') {
+      const selected = pathname === '/modern' ? 'modern' : pathname === '/legacy' ? 'legacy' : frontend(req, !!accounts.d.site.setup);
+      if (pathname !== '/' || (selected === 'modern' && !/(?:^|;\s*)iptv_ui=/.test(req.headers.cookie || ''))) {
+        const previous = res.getHeader('Set-Cookie');
+        res.setHeader('Set-Cookie', [...(previous ? (Array.isArray(previous) ? previous : [previous]) : []), `iptv_ui=${selected}; Path=/; SameSite=Lax; Max-Age=31536000${secureReq(req) ? '; Secure' : ''}`]);
+      }
+      if (selected === 'modern') return sendText(res, 200, modern.html(req, settings().brand.name), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store', 'X-Page': 'modern' });
+      if (pathname === '/legacy') { res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }); return res.end(); }
+    }
     // Signed out: the sign-in page and a neutral icon are all there is.
     if (!ctx.sess) {
       if (pathname === '/favicon.ico' || pathname === '/icon.svg') return serveFile(req, res, path.join(PUBLIC, 'icon.svg'), { cache: 'max-age=86400' });

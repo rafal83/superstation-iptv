@@ -1,0 +1,39 @@
+import type { Item } from './types';
+const worker = self as unknown as { postMessage: (data: unknown) => void; onmessage: ((e: MessageEvent) => void) | null };
+let items: Item[] = [], index = new Map<string, Item>(), groups: string[] = [], epoch = 0;
+const norm = (s: string) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
+const answers = new Map<string, Item[]>();
+async function load(id: number) {
+  const ticket = ++epoch; items = []; index.clear(); answers.clear();
+  const first = await fetch('/api/catalog', { credentials: 'same-origin' }); if (!first.ok) throw new Error(String(first.status));
+  const etag = first.headers.get('etag') || '', data = await first.json();
+  function add(data: { items: Item[] }) { for (const it of data.items) { items.push(it); index.set(it.k, it); } }
+  add(data); worker.postMessage({ id, data: { count: items.length, total: data.total, done: data.pages <= 1 } });
+  for (let page = 1; page < data.pages; page++) {
+    if (ticket !== epoch) return;
+    const res = await fetch(`/api/catalog?page=${page}&v=${encodeURIComponent(etag)}`, { credentials: 'same-origin' });
+    if (res.status === 409) { await load(id); return; }
+    if (!res.ok) throw new Error(String(res.status)); add(await res.json()); answers.clear();
+    worker.postMessage({ event: 'progress', data: { count: items.length, total: data.total, done: page === data.pages - 1 } });
+  }
+  groups = [...new Set(items.map(i => i.g || '').filter(Boolean))].sort();
+}
+worker.onmessage = async e => {
+  const { id, action, options: q = {} } = e.data;
+  try {
+    if (action === 'load') { await load(id); return; }
+    if (action === 'get') { worker.postMessage({ id, data: q.keys.map((k: string) => index.get(k)).filter(Boolean) }); return; }
+    if (action === 'query') {
+      const token = JSON.stringify([q.type, q.search, q.group, q.sort, q.keys, q.locale]); let result = answers.get(token);
+      if (!result) {
+        const wanted = q.keys ? new Set(q.keys) : null, words = norm(q.search || '').split(/\s+/).filter(Boolean);
+        result = items.filter(it => (!q.type || q.type.split(',').includes(it.t)) && (!q.group || it.g === q.group) && (!wanted || wanted.has(it.k)) && words.every((word: string) => norm(it.n).includes(word)));
+        if (q.sort === 'az') { const collator = new Intl.Collator(q.locale || 'en', { numeric: true, sensitivity: 'base' }); result.sort((a, b) => collator.compare(a.n, b.n)); }
+        else if (q.sort === 'rating') result.sort((a, b) => (b.r || 0) - (a.r || 0));
+        else result.sort((a, b) => (b.ad || 0) - (a.ad || 0));
+        answers.set(token, result); while (answers.size > 12) answers.delete(answers.keys().next().value!);
+      }
+      worker.postMessage({ id, data: { total: result.length, items: result.slice(q.offset || 0, (q.offset || 0) + (q.limit || 60)), groups: groups.length ? groups : [...new Set(items.filter(i => !q.type || q.type.split(',').includes(i.t)).map(i => i.g || '').filter(Boolean))].sort() } });
+    }
+  } catch (error) { worker.postMessage({ id, error: (error as Error).message }); }
+};

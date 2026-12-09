@@ -7,3 +7,7 @@ test/shots/
 test/tmp/
 .DS_Store
 push-update-to-github.bat
+modern/node_modules/
+modern/dist/
+modern/test-results/
+.local-test/

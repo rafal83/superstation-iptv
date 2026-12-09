@@ -1,0 +1,272 @@
+import { createEffect, onCleanup } from 'solid-js';
+import { api, key, cookie, setCookie } from './api';
+import { el, button, link, tr, live, field, select, modal, confirm, prompt, notice, notifyError, icon } from './dom';
+import { t, plural, locale, date, clock, duration, number, changeLanguage, languages, onLanguage, message } from './i18n';
+import { virtualList, image } from './virtual';
+import type { Context } from './context';
+import type { Item, RecordData } from './types';
+import { adminScreen } from './settings';
+import { multiview, downloads, sports, saveDownload } from './extras';
+import { mediaFacts } from './media-facts';
+import { listButton, ratingButton, queueButton, followButton } from './personal-actions';
+import { isLive, programmeFeed, programmeInfo } from './programmes';
+import { featuredCarousel } from './featured-carousel';
+import { heroPreview } from './hero-preview';
+import { readBrowseState, writeBrowseState } from './browse-state';
+export function heading(id: string, extra?: HTMLElement) { return el('header', { class: 'page-heading' }, el('div', {}, el('h1', { text: id })), extra); }
+function empty() { return el('div', { class: 'empty' }, el('h2', { text: 'empty' }), el('p', { text: 'empty.help' })); }
+function row(ctx: Context, target: HTMLElement, id: string, items: Item[], title?: string) {
+  if (!items.length) return;
+  const heading = title ? el('h2', { content: title }) : el('h2', { text: id }); heading.id = 'row-' + id;
+  const section = el('section', { class: 'media-row', 'aria-labelledby': heading.id });
+  const list = virtualList({ id, total: items.length, horizontal: true, slice: async (start, length) => items.slice(start, start + length), open: ctx.open, progress: ctx.data.progress, channel: items[0].t === 'live' || items[0].t === 'radio' });
+  const move = (direction: number) => list.page(direction);
+  section.append(el('header', { class: 'row-heading' }, heading, el('div', { class: 'row-paging' }, button('previous', () => move(-1), 'back', 'icon-button'), button('next', () => move(1), 'next', 'icon-button'))), list); target.append(section);
+}
+export async function home(ctx: Context, view: HTMLElement) {
+  const [movies, shows, channels, recs, resumed] = await Promise.all([
+    ctx.catalog.query({ type: 'movie', limit: 32, sort: 'rating' }), ctx.catalog.query({ type: 'show', limit: 24 }), ctx.catalog.query({ type: 'live', limit: 32 }),
+    api('/api/recs', undefined, 'GET', ctx.signal).catch(() => ({ top: [], rows: [] })),
+    ctx.catalog.get(Object.entries(ctx.data.progress || {}).filter(([, p]: any) => p.p > 30 && p.d > p.p + 30 && !p.w).sort((a: any, b: any) => b[1].at - a[1].at).slice(0, 40).map(([k]) => k))]);
+  const top = await ctx.catalog.get((recs.top || []).map((x: any) => typeof x === 'string' ? x : x.k).filter(Boolean));
+  ctx.mount(() => {
+    view.replaceChildren();
+    const featured = top[0] || movies.items.find(i => i.bd) || shows.items.find(i => i.bd) || movies.items[0] || shows.items[0];
+    if (featured) {
+      const candidates = [featured];
+      for (let i = 0; i < 6; i++) for (const item of [shows.items[i], top[i], movies.items[i]]) if (item && !candidates.some(x => x.k === item.k)) candidates.push(item);
+      view.append(featuredCarousel(ctx, candidates.slice(0, 6)));
+    } else view.append(heading('home'));
+    const rows = el('div', { class: 'home-rows' }); view.append(rows);
+    row(ctx, rows, 'continueWatching', resumed); row(ctx, rows, 'recommended', top); row(ctx, rows, 'onNow', channels.items); row(ctx, rows, 'topMovies', movies.items); row(ctx, rows, 'newSeries', shows.items);
+    if (!featured && !channels.items.length) { view.append(empty()); if (ctx.me.admin) view.append(link('providers.add', '#/admin/providers', 'list', 'button primary')); }
+  });
+}
+export function browse(ctx: Context, view: HTMLElement, kind: string, params: URLSearchParams) {
+  const saved = readBrowseState(ctx.me.id, kind);
+  const type = ({ movies: 'movie', series: 'show', live: 'live', radio: 'radio' } as Record<string, string>)[kind];
+  const search = el('input', { class: 'input search-input', type: 'search', label: 'search', placeholder: 'search.placeholder', value: params.has('q') ? params.get('q') || '' : saved.search, autocomplete: 'off' });
+  const tools = el('div', { class: 'filters' }, search), host = el('div'); view.append(heading(kind), tools, host);
+  let group = saved.group, sort = saved.sort, ticket = 0, timeout: ReturnType<typeof setTimeout>, disposeList: (() => void) | undefined;
+  const groups = select('category', [{ value: '', label: 'allCategories' }], '', value => { group = value; return load(); }); tools.append(groups);
+  tools.append(select('sort', [{ value: 'new', label: 'sort.new' }, { value: 'az', label: 'sort.az' }, { value: 'rating', label: 'sort.rating' }], sort, v => { sort = v; return load(); }));
+  async function load() {
+    writeBrowseState(ctx.me.id, kind, { group, sort, search: search.value });
+    const current = ++ticket, query = { type, search: search.value, group, sort, keys: kind === 'mine' ? [...(ctx.personal.read().list || []), ...(ctx.personal.read().favs || [])] : undefined };
+    const result = await ctx.catalog.query({ ...query, limit: 1 }); const { createRoot } = await import('solid-js'); if (current !== ticket) return;
+    ctx.mount(() => {
+      if (groups.options.length === 1) for (const g of result.groups) groups.append(el('option', { value: g, content: g }));
+      groups.value = group;
+      const selected = document.activeElement as HTMLElement; const focus = host.contains(selected) ? Number(selected.dataset.index) : -1;
+      disposeList?.(); host.replaceChildren();
+      if (!result.total) { host.append(empty()); return; }
+      // Each replacement owns its own virtual viewport and releases its listeners and effects.
+      disposeList = createRoot(dispose => { const list = virtualList({ id: kind, total: result.total, slice: (offset, limit) => ctx.catalog.query({ ...query, offset, limit }).then(r => r.items), open: ctx.open, progress: ctx.data.progress, channel: type === 'live' || type === 'radio' }); host.append(live(() => plural('catalog.count', result.total)), list); if (focus >= 0) list.jump(focus); return dispose; });
+    });
+  }
+  search.addEventListener('input', () => { clearTimeout(timeout); timeout = setTimeout(() => { void load().catch(notifyError); }, 180); });
+  if (kind === 'mine') { const initial = ctx.personal.read(); let signature = JSON.stringify([initial.list, initial.favs]); createEffect(() => { const data = ctx.personal.read(), next = JSON.stringify([data.list, data.favs]); if (next !== signature) { signature = next; void load().catch(notifyError); } }); }
+  const off = ctx.catalog.onLoad(() => { void load().catch(notifyError); }); const offLang = onLanguage(() => { void load().catch(notifyError); });
+  onCleanup(() => { ticket++; clearTimeout(timeout); disposeList?.(); off(); offLang(); });
+  return load();
+}
+export async function title(ctx: Context, view: HTMLElement, id: string) {
+  const item = await ctx.catalog.detail(id, ctx.signal);
+  ctx.mount(() => {
+    view.replaceChildren(); const titleText = el('h1', { content: item.localizedTitle || item.n }), plot = el('p', { class: 'detail-plot', content: item.plot || '' });
+    const art = el('div', { class: 'detail-art' }); const artwork = image(item.bd || item.i || '', 1280); if (artwork) art.style.backgroundImage = `url(${JSON.stringify(artwork)})`;
+    const detail = el('section', { class: 'detail' }, art, el('div', { class: 'detail-shade' }), el('div', { class: 'detail-body' }, button('back', () => history.back(), 'back', 'glass'), titleText,
+      mediaFacts(item), item.gn?.length ? el('span', { class: 'detail-genres', content: item.gn.join(' · ') }) : null, plot));
+    view.append(detail);
+    const first = item.t === 'show' ? item.episodes?.find(e => !ctx.data.progress?.[e.k]?.w) || item.episodes?.[0] : item;
+    let promoted = false;
+    const watch = () => { if (!first) return; promoted = true; if (ctx.player.previewing && ctx.player.item?.k === first.k) ctx.player.promote(); else return ctx.player.play(first); };
+    const actions = el('div', { class: 'actions' }, first ? button(isLive(first) ? 'watchLive' : ctx.data.progress?.[first.k]?.p ? 'resume' : 'play', watch, 'play', 'primary') : null,
+      listButton(ctx, item), ratingButton(ctx, item, 1), ratingButton(ctx, item, -1),
+      first ? queueButton(ctx, first) : null,
+      first ? button('watchParty', async () => { const party = await api('/api/party', { k: first.k, n: first.n, t: first.t, i: first.i }); ctx.go(`party/${party.id}`); }, 'chat', 'glass') : null,
+      item.tr ? button('trailer', () => { void modal('trailer', body => { const match = /(?:v=|youtu\.be\/|embed\/)([\w-]{11})/.exec(item.tr) || /^([\w-]{11})$/.exec(item.tr); if (match) body.append(el('iframe', { src: `https://www.youtube-nocookie.com/embed/${match[1]}?autoplay=1`, allow: 'autoplay; fullscreen', title: item.n, class: 'trailer' })); }); }, 'play', 'glass') : null);
+    detail.querySelector('.detail-body')!.append(actions);
+    if (isLive(item)) { const feed = programmeFeed(ctx.signal); feed.watch([item]); detail.querySelector('.detail-body')!.insertBefore(programmeInfo(item, () => feed.current(item)), plot); }
+    if (item.t === 'live') {
+      const start = () => { if (!item.lk && !promoted && !document.hidden && !ctx.signal.aborted && (!ctx.player.item || ctx.player.previewing)) void ctx.player.play(item, { preview: true, host: art }); };
+      const timer = setTimeout(start, 450);
+      const visibility = () => { if (ctx.player.previewing && ctx.player.item?.k === item.k && document.hidden) void ctx.player.stop(); else if (!document.hidden) start(); };
+      document.addEventListener('visibilitychange', visibility);
+      onCleanup(() => { clearTimeout(timer); document.removeEventListener('visibilitychange', visibility); if (ctx.player.previewing && ctx.player.item?.k === item.k) void ctx.player.stop(); });
+    } else if (item.t === 'movie' || item.t === 'show') heroPreview(ctx, detail, item);
+    const secondary = el('div', { class: 'detail-extra' }); view.append(secondary); let updateEpisodes: ((items: Item[]) => void) | undefined; let selectedSeason: number | undefined;
+    if (item.cast) secondary.append(field('castMembers', el('p', { content: item.cast }))); if (item.dir) secondary.append(field('director', el('p', { content: item.dir })));
+    if (item.t === 'show' && item.episodes?.length) {
+      const eps = item.episodes, seasons = [...new Set(eps.map(e => e.s || 1))];
+      const episodes = el('div', { class: 'episodes' });
+      const draw = (s: number) => { episodes.replaceChildren(); for (const ep of eps.filter(e => (e.s || 1) === s)) episodes.append(el('button', { class: 'episode', onclick: () => ctx.player.play(ep) }, ep.i ? el('img', { src: image(ep.i, 342), alt: '', loading: 'lazy' }) : null, el('div', {}, live(() => t('episode.number', { n: number(ep.e || 1) })), el('h3', { content: ep.et || ep.n }), el('p', { content: ep.plot || '' }), live(() => ep.d ? duration(ep.d) : '')))); };
+      selectedSeason = seasons[0];
+      const merge = (items: Item[]) => { const byKey = new Map(items.map(e => [e.k, e])); for (const ep of eps) { const updated = byKey.get(ep.k); if (updated) Object.assign(ep, updated); } };
+      updateEpisodes = items => { merge(items); draw(selectedSeason!); };
+      secondary.append(field('season', select('season', seasons.map(s => ({ value: String(s), text: () => t('season.number', { n: number(s) }) })), String(seasons[0]), async v => { selectedSeason = Number(v); draw(selectedSeason); const d = await ctx.catalog.detail(id, undefined, selectedSeason); ctx.mount(() => { merge(d.episodes || []); draw(selectedSeason!); }); })), episodes); draw(seasons[0]);
+    }
+    if (item.t === 'show') secondary.append(followButton(ctx, item));
+    if (first && !isLive(first) && ctx.settings.allowDownloads) secondary.append(link('download', `/api/download/${key(first.k)}`, 'download', 'button'), button('download.offline', () => saveDownload(first), 'download'));
+    const refresh = () => { ctx.catalog.details.clear(); const language = locale(); void ctx.catalog.detail(id, undefined, selectedSeason).then(d => ctx.mount(() => { if (view.isConnected && language === locale()) { titleText.textContent = d.localizedTitle || d.n; plot.textContent = d.plot || ''; updateEpisodes?.(d.episodes || []); const img = image(d.bd || d.i || '', 1280); if (img) art.style.backgroundImage = `url(${JSON.stringify(img)})`; } })).catch(notifyError); }; onCleanup(onLanguage(refresh));
+    if (item.t === 'live' || item.t === 'radio') secondary.append(button('recordNow', () => api('/api/dvr/now', { k: item.k }).then(() => notice('recording.scheduled')), 'record'));
+  });
+}
+export async function guide(ctx: Context, view: HTMLElement, params: URLSearchParams) {
+  let from = Number(params.get('from')) || Date.now() - 1800000, offset = 0;
+  const tools = el('div', { class: 'actions' }), body = el('div', { class: 'guide' });
+  view.append(heading('guide'), tools, body);
+  const load = async () => {
+    const channels = await ctx.catalog.query({ type: 'live', offset, limit: 30, sort: 'az' });
+    const programmes = await api(`/api/epg/range?keys=${key(channels.items.map(i => i.k).join(','))}&from=${from}&to=${from + 4 * 3600000}`, undefined, 'GET', ctx.signal);
+    ctx.mount(() => {
+      body.replaceChildren(el('div', { class: 'guide-timeline' }, live(() => date(from, { weekday: 'long', month: 'long', day: 'numeric' })), ...Array.from({ length: 4 }, (_, i) => live(() => clock(from + i * 3600000)))));
+      for (const channel of channels.items) {
+        const row = el('div', { class: 'guide-row' }, el('button', { class: 'guide-channel', content: channel.n, onclick: () => ctx.player.play(channel) }));
+        const list = el('div', { class: 'guide-programmes' }); const shift = (Number(channel.sh) || 0) * 3600000; const ps = (programmes[channel.k] || []).map((p: any) => ({ ...p, s: p.s + shift, e: p.e + shift }));
+        if (!ps.length) list.append(el('span', { class: 'guide-empty', text: 'guide.empty' }));
+        for (const p of ps) { const b = el('button', { class: 'programme' + (p.s <= Date.now() && p.e > Date.now() ? ' now' : ''), onclick: () => programActions(ctx, channel, p) }, live(() => `${clock(p.s)} – ${clock(p.e)}`), el('strong', { content: p.t || channel.n })); b.style.flexBasis = `${Math.max(150, (Math.min(p.e, from + 14400000) - Math.max(p.s, from)) / 14400000 * 1000)}px`; list.append(b); } row.append(list); body.append(row);
+      }
+    });
+  };
+  tools.append(button('guide.previousTime', () => { from -= 4 * 3600000; return load(); }, 'back'), button('onNow', () => { from = Date.now() - 1800000; return load(); }, 'live'), button('guide.nextTime', () => { from += 4 * 3600000; return load(); }, 'next'), button('previous', () => { offset = Math.max(0, offset - 30); return load(); }), button('next', () => { offset += 30; return load(); }));
+  await load(); onCleanup(onLanguage(() => { void load().catch(notifyError); }));
+}
+function programActions(ctx: Context, channel: Item, p: RecordData) { return modal('guide.programme', (body, close) => {
+  body.append(el('h3', { content: p.t }), live(() => `${date(p.s)} · ${clock(p.s)} – ${clock(p.e)}`), el('p', { content: p.d || '' }));
+  if (p.s <= Date.now() && p.e > Date.now()) body.append(button('watchLive', () => { close(); return ctx.player.play(channel); }, 'play', 'primary'));
+  if (p.s > Date.now()) body.append(button('remindMe', () => api('/api/reminders', { add: { k: channel.k, s: p.s, e: p.e, t: p.t } }).then(() => { notice('saved'); close(); }), 'star'));
+  if (p.e > Date.now()) body.append(button('record', () => api('/api/dvr/record', { k: channel.k, ...p }).then(() => { notice('recording.scheduled'); close(); }), 'record'));
+  if (p.s < Date.now() && channel.cu) body.append(button('catchup', async () => { const { url, duration } = await api(`/api/modern/catchup/${key(channel.k)}?from=${p.s}&to=${p.e}`); close(); await ctx.player.play({ ...channel, t: 'catchup', d: duration }, { url, mode: 'auto', start: 0 }); }, 'play'));
+}); }
+export async function recordings(ctx: Context, view: HTMLElement) {
+  const data = await api('/api/dvr', undefined, 'GET', ctx.signal);
+  ctx.mount(() => { view.replaceChildren(heading('recordings')); for (const r of data.recs || []) view.append(el('article', { class: 'panel record-card' }, el('div', {}, el('h2', { content: r.t || r.ch }), live(() => `${date(r.s)} · ${clock(r.s)} – ${clock(r.e)}`), el('p', { content: r.error || '' }), tr(`recording.${r.state}`)), el('div', { class: 'actions' },
+    ['done', 'recording', 'finished'].includes(r.state) ? button('play', () => ctx.player.play({ k: `rec:${r.id}`, n: r.t, t: 'movie', d: r.duration || (r.e - r.s) / 1000 }), 'play', 'primary') : null,
+    r.state === 'recording' ? button('stop', () => api(`/api/dvr/${key(r.id)}/stop`, {}).then(ctx.refresh)) : null,
+    button(r.keep ? 'recording.unkeep' : 'recording.keep', () => api(`/api/dvr/${key(r.id)}`, { keep: !r.keep }, 'PUT').then(ctx.refresh)),
+    button('delete', async () => { if (await confirm()) { await api(`/api/dvr/${key(r.id)}`, undefined, 'DELETE'); ctx.refresh(); } }, 'close')))); if (!data.recs?.length) view.append(empty());
+    for (const r of data.rules || []) view.append(el('div', { class: 'panel' }, el('h3', { content: r.t }), button('delete', async () => { if (await confirm()) await api(`/api/dvr/rules/${key(r.id)}`, undefined, 'DELETE').then(ctx.refresh); })));
+  });
+}
+export async function remote(ctx: Context, view: HTMLElement) {
+  const devices = await api<any[]>('/api/devices', undefined, 'GET', ctx.signal);
+  ctx.mount(() => { view.replaceChildren(heading('remote')); for (const d of devices.filter(d => d.conn !== ctx.player.conn)) { const command = (cmd: string, more = {}) => api(`/api/devices/${key(d.conn)}/command`, { cmd, ...more }); const panel = el('article', { class: 'panel' }, el('h2', { content: d.name }), el('p', { content: d.playing?.n || '' }));
+    if (d.ok) panel.append(el('div', { class: 'remote-pad' }, button('up', () => command('key', { key: 'ArrowUp' })), button('left', () => command('key', { key: 'ArrowLeft' })), button('ok', () => command('key', { key: 'Enter' }), undefined, 'primary'), button('right', () => command('key', { key: 'ArrowRight' })), button('down', () => command('key', { key: 'ArrowDown' }))), el('div', { class: 'actions' }, button('back', () => command('key', { key: 'GoBack' }), 'back'), button('playPause', () => command('toggle'), 'play'), button('stop', () => command('stop')), button('mute', () => command('mute'))));
+    else panel.append(button('remote.request', () => api(`/api/devices/${key(d.conn)}/ask`, {}).then(() => notice('remote.requested')))); view.append(panel); }
+    if (!devices.length) view.append(empty()); view.append(button('pairTV', async () => { const code = await prompt('pair.code'); if (code) await api('/api/pair/approve', { code }).then(() => notice('saved')); }));
+  });
+}
+export async function social(ctx: Context, view: HTMLElement, page: string, id?: string) {
+  const data = await api('/api/social', undefined, 'GET', ctx.signal);
+  ctx.mount(() => { view.replaceChildren(heading(page));
+    if (page === 'messages') {
+      const list = el('div', { class: 'conversation-list' }); const conv = id || 'all';
+      list.append(link('everyone', '#/messages/all', 'chat', 'button'));
+      for (const p of data.profiles.filter((p: any) => p.id !== ctx.me.id)) list.append(el('a', { href: `#/messages/${key(p.id)}`, class: 'button', content: p.name }));
+      const thread = el('div', { class: 'thread', role: 'log' }); const input = el('textarea', { class: 'input', label: 'message', placeholder: 'message.placeholder', rows: 2, required: true, maxlength: 2000 });
+      const load = async () => { const messages = await api<any[]>(`/api/messages/${key(conv)}`); ctx.mount(() => { thread.replaceChildren(...messages.map(m => el('article', { class: 'bubble' + (m.from === ctx.me.id ? ' own' : '') }, el('small', { content: data.profiles.find((p: any) => p.id === m.from)?.name || '' }), el('p', { content: m.text }), m.item ? el('a', { href: `#/title/${key(m.item.k)}`, content: m.item.n }) : null, live(() => clock(m.at))))); }); await api(`/api/messages/${key(conv)}/read`, {}); };
+      view.append(list, thread, el('form', { class: 'message-form', onsubmit: async (e: Event) => { e.preventDefault(); try { await api('/api/messages', { to: conv, text: input.value }); input.value = ''; await load(); } catch (e) { notifyError(e); } } }, input, el('button', { class: 'button primary', type: 'submit', text: 'send' })));
+      void load().catch(notifyError); const timer = setInterval(() => { void load().catch(() => {}); }, 5000); onCleanup(() => clearInterval(timer));
+    } else if (page === 'parties') {
+      for (const p of data.parties || []) view.append(el('a', { class: 'panel party-card', href: `#/party/${key(p.id)}`, content: p.n })); if (!data.parties?.length) view.append(empty());
+    } else {
+      view.append(button('sharedLists.create', async () => { const name = await prompt('sharedLists.name'); if (name) await api('/api/lists', { name }).then(ctx.refresh); }, 'list', 'primary'));
+      for (const list of data.lists || []) { const panel = el('section', { class: 'panel' }, el('h2', { content: list.name }), button('delete', async () => { if (await confirm()) await api(`/api/lists/${key(list.id)}`, undefined, 'DELETE').then(ctx.refresh); })); view.append(panel); void ctx.catalog.get(list.items.map((i: any) => i.k)).then(items => ctx.mount(() => row(ctx, panel, list.id, items, list.name))); }
+    }
+  });
+}
+export async function party(ctx: Context, view: HTMLElement, id: string) {
+  const data = await api(`/api/party/${key(id)}/join`, {}, 'POST', ctx.signal);
+  const items = await ctx.catalog.get([data.k]);
+  ctx.mount(() => { view.replaceChildren(heading('watchParty'), el('h2', { content: data.n })); const thread = el('div', { class: 'thread' }), input = el('input', { class: 'input', label: 'message', placeholder: 'message.placeholder', required: true });
+    view.append(button('party.watch', async () => { ctx.player.party = ''; await ctx.player.play(items[0] || { k: data.k, n: data.n, t: data.t }); ctx.player.party = id; ctx.player.applyParty(data.state); }, 'play', 'primary'), button('party.leave', async () => { ctx.player.party = ''; await api(`/api/party/${key(id)}/leave`, {}); ctx.go('parties'); }), thread,
+      el('form', { class: 'message-form', onsubmit: async (e: Event) => { e.preventDefault(); try { await api(`/api/party/${key(id)}/chat`, { text: input.value }); input.value = ''; } catch (e) { notifyError(e); } } }, input, el('button', { type: 'submit', class: 'button', text: 'send' })));
+    const timer = setInterval(() => { void api(`/api/party/${key(id)}`).then(p => ctx.mount(() => { thread.replaceChildren(...p.chat.map((m: any) => el('p', { content: m.text }))); if (p.state?.by !== ctx.me.id && ctx.player.party === id) ctx.player.applyParty(p.state); })).catch(notifyError); }, 3000); onCleanup(() => clearInterval(timer));
+  });
+}
+export async function library(ctx: Context, view: HTMLElement, page: string) {
+  const endpoint = ({ history: '/api/me', queue: '/api/queue', wishlist: '/api/wishlist', alerts: '/api/alerts', viewing: '/api/viewing', bookmarks: '/api/me', onlater: '/api/onlater' } as Record<string, string>)[page];
+  const data = await api(endpoint, undefined, 'GET', ctx.signal);
+  ctx.mount(() => {
+    view.replaceChildren(heading(page));
+    if (page === 'history' || page === 'queue' || page === 'bookmarks') {
+      const entries = page === 'history' ? data.data.history : page === 'bookmarks' ? data.data.bookmarks : data.queue;
+      if (page === 'history') view.append(button('history.clear', async () => { if (await confirm('history.confirm')) await api('/api/history', undefined, 'DELETE').then(ctx.refresh); }));
+      for (const x of entries || []) view.append(el('article', { class: 'panel list-entry' }, el('div', {}, el('h3', { content: x.n || x.note || x.k }), x.at ? live(() => date(x.at)) : null),
+        button('play', async () => { const [it] = await ctx.catalog.get([x.k]); if (it) ctx.open(it); else ctx.open(await ctx.catalog.detail(x.k)); }, 'play'),
+        button('delete', async () => { if (page === 'queue') { const result = await api('/api/queue', { op: 'remove', k: x.k }); ctx.personal.update({ queue: result.queue }); } else if (page === 'bookmarks') await api(`/api/bookmarks/${key(x.id)}`, undefined, 'DELETE'); else await api(`/api/history?k=${key(x.k)}`, undefined, 'DELETE'); ctx.refresh(); })));
+      if (!entries?.length) view.append(empty());
+    } else if (page === 'wishlist') {
+      view.append(button('wishlist.add', async () => { const name = await prompt('title.name'); if (name) await api('/api/wishlist', { n: name, t: 'movie' }).then(ctx.refresh); }, 'list'));
+      for (const x of data.list || []) view.append(el('article', { class: 'panel list-entry' }, el('h3', { content: x.n }), x.k ? el('a', { href: `#/title/${key(x.k)}`, class: 'button' }, tr('moreInfo')) : tr('wishlist.waiting'), button('delete', () => api(`/api/wishlist/${key(x.id)}`, undefined, 'DELETE').then(ctx.refresh))));
+    } else if (page === 'alerts') {
+      for (const x of data.list || []) view.append(el('article', { class: 'panel' }, el('h3', { content: x.n || x.title || '' }), live(() => date(x.at)), x.k ? link('moreInfo', `#/title/${key(x.k)}`, 'info', 'button') : null, button('delete', () => api(`/api/alerts/${key(x.id)}`, undefined, 'DELETE').then(ctx.refresh))));
+      view.append(button('alerts.read', () => api('/api/alerts/read', {}).then(ctx.refresh)));
+    } else if (page === 'onlater') {
+      for (const x of data.list || data.items || data.events || []) view.append(el('article', { class: 'panel' }, el('h3', { content: x.t || x.n }), live(() => date(x.s || x.at)), button('remindMe', () => api('/api/reminders', { add: x }).then(() => notice('saved')))));
+    } else {
+      const stats = el('div', { class: 'stats-grid' }), totals = data.total || {};
+      view.append(live(() => `${date(data.from)} – ${date(data.to)}`));
+      for (const [name, value, time] of [['seconds', totals.s || 0, true], ['movies', totals.f || 0, false], ['episodes', totals.e || 0, true], ['live', totals.l || 0, true], ['days', totals.days || 0, false]] as [string, number, boolean][]) stats.append(el('article', { class: 'panel stat' }, el('h2', { text: `viewing.${name}` }), live(() => time ? duration(value) : number(value))));
+      view.append(stats);
+      for (const kind of ['films', 'shows', 'channels']) { const panel = el('section', { class: 'panel' }, el('h2', { text: `viewing.${kind}` })); for (const item of data[kind] || []) panel.append(el('div', { class: 'list-entry' }, el('a', { href: `#/title/${key(item.k)}`, content: item.n || item.name || '' }), live(() => duration(item.s || 0)))); view.append(panel); }
+    }
+  });
+}
+export function settings(ctx: Context, view: HTMLElement, _args?: string[], params = new URLSearchParams(location.hash.split('?')[1] || '')) {
+  view.append(heading('settings'));
+  const current = params.get('section') || 'profile';
+  const tabs = el('nav', { class: 'settings-tabs', label: 'settings.sections' });
+  for (const [id, label] of [['profile', 'profile'], ['languages', 'languages'], ['playback', 'playback'], ['device', 'thisDevice']]) { const a = link(label, `#/settings?section=${id}`, undefined, 'settings-tab' + (id === current ? ' active' : '')); if (id === current) a.setAttribute('aria-current', 'page'); tabs.append(a); }
+  view.append(tabs);
+  const languagesPanel = el('section', { class: 'panel' }, el('h2', { text: 'languages' }), el('p', { class: 'muted', text: 'languages.help' }));
+  const langs = ctx.boot.languages || [];
+  const prefs = async (patch: RecordData) => { const prefs = await api('/api/me/prefs', patch, 'PUT'); ctx.personal.update({ prefs }); notice('saved'); };
+  for (const [name, label] of [['audioLang', 'audioLanguage'], ['subLang', 'subtitleLanguage']]) languagesPanel.append(field(label, select(label, [{ value: '', label: 'noPreference' }, ...langs.map((l: any) => ({ value: l.code, text: l.name }))], ctx.data.prefs[name], v => prefs({ [name]: v }))));
+  const choices = el('div', { class: 'language-checks' }); for (const l of langs) { const input = el('input', { type: 'checkbox', value: l.code, checked: (ctx.me.langs || ctx.settings.defaultLangs || []).includes(l.code) }); choices.append(el('label', {}, input, l.name)); }
+  languagesPanel.append(field('contentLanguage', choices), button('saveLanguages', async () => { const picked = Array.from(choices.querySelectorAll<HTMLInputElement>('input:checked')).map(i => i.value); await api('/api/me', { langs: picked.length ? picked : null }, 'PUT'); await ctx.reloadMe(); await ctx.catalog.load(); notice('saved'); }));
+  view.append(languagesPanel);
+  const profile = el('section', { class: 'panel' }, el('h2', { text: 'profile' })); const name = el('input', { class: 'input', value: ctx.me.name, label: 'name', maxlength: 40 });
+  profile.dataset.section = 'profile';
+  const scale = select('display.size', [{ value: '0.8', label: 'display.compact' }, { value: '0.9', label: 'display.balanced' }, { value: '1', label: 'display.comfortable' }], String(Number(ctx.data.prefs.uiScale) < .9 ? .8 : Number(ctx.data.prefs.uiScale) < 1 ? .9 : 1), async v => {
+    const previous = ctx.personal.read().prefs.uiScale || 1;
+    ctx.personal.update({ prefs: { ...ctx.personal.read().prefs, uiScale: Number(v) } });
+    try { await prefs({ uiScale: Number(v) }); } catch (error) { ctx.personal.update({ prefs: { ...ctx.personal.read().prefs, uiScale: previous } }); scale.value = String(previous); throw error; }
+  });
+  profile.append(field('interfaceLanguage', select('interfaceLanguage', [{ value: '', label: 'automatic' }, ...languages.map(l => ({ value: l.code, text: l.name }))], cookie('iptv_lang'), v => changeLanguage(v))), field('display.size', scale), el('p', { class: 'muted display-help', text: 'display.help' }), field('name', name), el('div', { class: 'actions' }, button('save', async () => { await api('/api/me', { name: name.value }, 'PUT'); await ctx.reloadMe(); notice('saved'); }), button('profile.changePin', async () => { const currentPin = ctx.me.hasPin ? await prompt('profile.currentPin', 'password') : ''; if (currentPin === null) return; const pin = await prompt('profile.newPin', 'password'); if (pin !== null) await api('/api/me', { currentPin, pin }, 'PUT').then(() => notice('saved')); }), button('switchProfile', ctx.selectProfile, 'user')));
+  view.insertBefore(profile, languagesPanel);
+  const playback = el('section', { class: 'panel' }, el('h2', { text: 'playback' }));
+  playback.append(field('subtitles', select('subtitles', [{ value: 'off', label: 'off' }, { value: 'foreign', label: 'subtitles.foreign' }, { value: 'always', label: 'always' }], ctx.data.prefs.subsMode || 'off', v => prefs({ subsMode: v }))));
+  for (const [name, label] of [['autoplayNext', 'autoplayNext'], ['autoSkipIntro', 'skipIntro'], ['reduceMotion', 'reduceMotion'], ['historyPaused', 'history.pause'], ['presence', 'presence'], ['dataSaver', 'dataSaver']]) { const input = el('input', { type: 'checkbox', checked: !!ctx.data.prefs[name], onchange: () => { void prefs({ [name]: input.checked }).catch(notifyError); } }); playback.append(field(label, input)); }
+  view.append(playback);
+  const device = el('section', { class: 'panel' }, el('h2', { text: 'thisDevice' }), field('interface', select('interface', [{ value: 'modern', label: 'modern' }, { value: 'legacy', label: 'legacy' }], 'modern', async v => { if (v === 'legacy') { await ctx.player.stop(); setCookie('iptv_ui', 'legacy'); location.assign('/legacy' + (location.hash || '#/home')); } })), button('parental.lock', () => api('/api/parental/lock', {}).then(() => notice('saved'))), button('signOut', async () => { if (await confirm('signOut.confirm')) { await ctx.player.stop(); await api('/api/logout', {}); location.assign('/modern'); } }));
+  view.append(device);
+  const advanced = el('section', { class: 'panel' }, el('h2', { text: 'advanced' }), link('bookmarks', '#/bookmarks', 'list', 'button'), link('downloads', '#/downloads', 'download', 'button'), link('sports', '#/sports', 'star', 'button'), link('sharedLists', '#/sharedLists', 'user', 'button'), link('wishlist', '#/wishlist', 'star', 'button'), link('viewing', '#/viewing', 'info', 'button'), link('history', '#/history', 'guide', 'button'), link('queue', '#/queue', 'series', 'button'));
+  view.append(advanced);
+  languagesPanel.dataset.section = 'languages'; playback.dataset.section = 'playback'; device.dataset.section = 'device'; advanced.dataset.section = 'device';
+  for (const section of [profile, languagesPanel, playback, device, advanced]) section.hidden = section.dataset.section !== current;
+}
+export function more(ctx: Context, view: HTMLElement) {
+  view.append(heading('more'));
+  const groups: { title: string; links: [string, string, string, string][] }[] = [
+    { title: 'more.watch', links: [['guide', 'guide', 'guide', 'more.guide'], ['radio', 'radio', 'radio', 'more.radio'], ['multiview', 'multiview', 'grid', 'more.multiview'], ['onlater', 'onlater', 'live', 'more.onlater']] },
+    { title: 'more.library', links: [['recordings', 'recordings', 'record', 'more.recordings'], ['downloads', 'downloads', 'download', 'more.downloads'], ['queue', 'queue', 'series', 'more.queue'], ['history', 'history', 'guide', 'more.history'], ['bookmarks', 'bookmarks', 'list', 'more.bookmarks'], ['wishlist', 'wishlist', 'star', 'more.wishlist']] },
+    { title: 'more.household', links: [['messages', 'messages', 'chat', 'more.messages'], ['parties', 'parties', 'user', 'more.parties'], ['sharedLists', 'sharedLists', 'list', 'more.sharedLists'], ['remote', 'remote', 'cast', 'more.remote'], ['sports', 'sports', 'star', 'more.sports']] },
+    { title: 'more.account', links: [['settings?section=profile', 'profile', 'user', 'more.profile'], ['viewing', 'viewing', 'info', 'more.viewing'], ['alerts', 'alerts', 'bell', 'more.alerts'], ...(ctx.me.admin || ctx.me.manager ? [['admin', 'admin', 'settings', 'more.admin']] as [string, string, string, string][] : [])] },
+  ];
+  const columns = el('div', { class: 'feature-groups' });
+  for (const group of groups) {
+    const section = el('section', { class: 'feature-group' }, el('h2', { text: group.title })), list = el('div', { class: 'feature-list' });
+    for (const [path, title, symbol, description] of group.links) if (!ctx.settings.off?.[path.split('?')[0]]) list.append(el('a', { class: 'feature-link', href: '#/' + path }, icon(symbol), el('span', {}, tr(title), el('small', { text: description })), icon('next')));
+    section.append(list); columns.append(section);
+  }
+  view.append(columns);
+}
+export const screens: Record<string, (ctx: Context, view: HTMLElement, args: string[], params: URLSearchParams) => unknown> = {
+  home, movies: (c, v, _, p) => browse(c, v, 'movies', p), series: (c, v, _, p) => browse(c, v, 'series', p), live: (c, v, _, p) => browse(c, v, 'live', p), radio: (c, v, _, p) => browse(c, v, 'radio', p), search: (c, v, _, p) => browse(c, v, 'search', p), mine: (c, v, _, p) => browse(c, v, 'mine', p),
+  title: (c, v, a) => title(c, v, a[0]), channel: (c, v, a) => title(c, v, a[0]), guide: (c, v, _, p) => guide(c, v, p), recordings, remote,
+  messages: (c, v, a) => social(c, v, 'messages', a[0]), parties: (c, v) => social(c, v, 'parties'), party: (c, v, a) => party(c, v, a[0]), sharedLists: (c, v) => social(c, v, 'sharedLists'),
+  history: (c, v) => library(c, v, 'history'), queue: (c, v) => library(c, v, 'queue'), wishlist: (c, v) => library(c, v, 'wishlist'), alerts: (c, v) => library(c, v, 'alerts'), viewing: (c, v) => library(c, v, 'viewing'), bookmarks: (c, v) => library(c, v, 'bookmarks'), onlater: (c, v) => library(c, v, 'onlater'),
+  multiview, downloads, sports, settings, more, admin: (c, v, a) => adminScreen(c, v, a[0] || 'overview'),
+};

@@ -1,0 +1,57 @@
+## 2026-12-08 · Interface language is changed in profile settings
+- Decided by: User
+- Why: The language selector is not useful as a permanent browsing control.
+- Rejected: A language dropdown in the global header and sign-in form.
+- Rests on: The user's instruction in this session to keep the language choice only on the profile.
+
+## 2026-12-08 · Secondary tools are grouped under More
+- Decided by: Codex default
+- Why: The previous rail pushed the profile outside the 1080px capture and required scrolling through many small icons. Core destinations need to fit without scrolling on a TV.
+- Rejected: Keeping every feature as an equal primary destination.
+- Rests on: `.local-test/modern-final-tv.png`, the TV-first brief, and Intent's information-architecture reference.
+
+## 2026-12-08 · Mobile browsing has a persistent navigation dock
+- Decided by: Codex default
+- Why: The previous mobile capture had no visible menu entry because a broad CSS selector hid the drawer trigger. A dock also makes primary destinations reachable without opening a drawer.
+- Rejected: Relying on a hidden rail and a single drawer trigger for every destination.
+- Rests on: `.local-test/modern-final-mobile.png`, the mobile CSS rules, and Intent's accessibility-foundations reference.
+
+## 2026-12-09 · Red and black streaming palette
+- Decided by: User
+- Why: The previous palette felt bland; the user explicitly preferred the Netflix colour direction. Use vivid red primary actions, neutral dark surfaces and white remote focus, with separate semantic status colours.
+- Rests on: The user's feedback and rendered TV/mobile captures.
+
+## 2026-12-09 · Personal actions expose their saved state
+- Decided by: User
+- Why: Saved titles and liked titles previously retained their initial action labels. Shared reactive state now drives labels, icons and pressed states, with explicit removal, exclusive votes, pending protection, rollback and incoming synchronization.
+- Rests on: Real-data browser checks and personal-state tests.
+
+## 2026-12-09 · Restrained transition continuity
+- Decided by: User, refined through motion review
+- Why: Navigation was static. A 260ms aspect-preserving poster transition stays beneath destination text; routine route movement lasts 180ms and is cancelled on new navigation. System and profile reduced motion remove spatial transitions. Initial foreground stretching and dimming were removed after review.
+- Rests on: Normal/reduced timeline captures, interruption assertions and the final scoped motion review.
+
+## 2026-12-09 · Compact display and programme-based live information
+- Decided by: User
+- Why: Large text felt oversized on an 85-inch screen. The existing profile scale now controls a denser presentation. A live channel has no finite runtime; its current EPG programme has a duration and progress, shown on home cards, details and the player.
+- Rests on: Profile persistence and responsive browser checks, real EPG availability, programme boundary/time-shift tests.
+
+## 2026-12-09 · Featured background trailer
+- Decided by: User
+- Why: The user liked the trailer-backed banner in Legacy. Modern implements an independent delayed, muted preview with pause/audio controls, poster fallback, visibility suspension and complete teardown. No Legacy frontend code is reused.
+- Rests on: Real embedded playback and controlled reduced-motion/lifecycle browser checks.
+
+## 2026-12-09 · Carousel and animated row pagination
+- Decided by: User
+- Why: One featured title and instant row jumps felt static. Six mixed titles are manually selectable; artwork moves without moving controls, and rows glide one viewport. Reduced motion changes state immediately.
+- Rests on: Real-time Chrome screencasts, normal/reduced motion review and browser pagination assertions.
+
+## 2026-12-09 · Media-detail preview and primary focus
+- Decided by: User
+- Why: Live details should play their stream in the background; films/series should show their trailer. The live preview is muted and reuses its player when promoted. The primary action receives focus on arrival, including revisits.
+- Rests on: Controlled stream-count/promotion assertions and detail focus checks.
+
+## 2026-12-09 · Retained catalogue context and bounded remote menu navigation
+- Decided by: User
+- Why: Category/sort choices and catalogue position must survive returning from a detail. Menu up/down should never jump into a poster, including while a destination or virtual viewport finishes loading. Enter keeps menu focus; Right enters the intended catalogue.
+- Rests on: Profile/catalogue isolation tests and rapid keyboard sequence, reload and delayed-draw browser checks.

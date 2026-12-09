@@ -1,0 +1,54 @@
+# Superstation Modern
+
+Modern is an independent TypeScript / SolidJS browser application. No JavaScript, CSS, templates, player code or components from `web/` are imported or copied. Only `web/lang/*.json` translations are reused. The backend, sessions, profile data and bundled player libraries in `public/vendor/` are shared.
+
+```powershell
+npm run build:modern
+npm run check:modern
+npm start
+```
+
+Open `/modern` for Modern or `/legacy` for Legacy. The `iptv_ui` cookie remembers the presentation on the device. Existing installations retain Legacy; a new installation on a recognized TV defaults to Modern. Changing presentation keeps the same session and profile. The Legacy settings page receives a standalone Modern link without changing any file in `web/`.
+
+Docker builds Modern in a separate build stage and includes both applications in the final image. The Node backend has no additional runtime dependencies.
+
+## Internationalisation
+
+- English and French are supplied, covering every Modern message ID. Existing Legacy languages are discovered automatically.
+- `modern/lang/<code>.json` contains `{ name, dir, text }`. Add a language file and rebuild/restart, or add a Legacy translation file: application code does not change.
+- Modern uses semantic IDs; the English JSON supplies their source messages. Existing translations of those messages are reused. A missing translation falls back to English.
+- English fallback is bundled from its JSON; only the active non-English interface dictionary is fetched initially. Backend error translations are a separate namespace, loaded on first error. Dictionary caches are bounded.
+- `iptv_lang` is the same device preference as Legacy. Automatic selection follows `navigator.languages`; switching uses Solid signals, without navigation, input loss, player teardown or a page reload. BroadcastChannel/storage events synchronize open Modern tabs; returning to a tab rereads the shared cookie.
+- `Intl.PluralRules`, `NumberFormat` and `DateTimeFormat` handle counts, dates, clocks and durations. Plural objects use CLDR categories (`zero`, `one`, `two`, `few`, `many`, `other`). Array-form Legacy plurals are also accepted.
+- Interface language does not overwrite profile content languages, preferred audio language or subtitle language.
+- TMDB details use a validated request locale and the existing TMDB cache keyed by language. The response is localized without changing household metadata, matches, content filtering or parental ratings.
+- HTML `lang`/`dir`, CSS logical properties and physical arrow navigation support RTL. Arabic is not advertised as a translated language unless its dictionary is installed.
+
+## Runtime
+
+Profile settings contain an immediate, persisted interface-size control: Compact (80%), Balanced (90%) and Large (100%), using the existing shared `uiScale` preference. Compact also reduces poster geometry and control padding while retaining 44px targets and remote focus outlines. Language selection remains exclusively in the profile.
+
+The home banner can play the featured title's trailer, muted after a short dwell. The official YouTube iframe API is loaded only when playback is requested. The poster remains available when metadata, autoplay or embedding fails. Pause and sound controls, offscreen/hidden/player/modal suspension, teardown on navigation, data-saver and reduced-motion behavior are handled independently of the main video player. TMDB trailer selection accepts a request locale without changing the household language.
+
+The home banner offers six mixed films/series through a manual carousel. Its artwork moves for 300ms while foreground controls stay still; row pagination scrolls for 280ms and cancels on new input. Reduced motion switches immediately. Film/series details use the same trailer preview. Live channel details start the real stream muted in the background; the main action promotes that same player without creating another connection. Leaving the detail disposes an unpromoted preview. Locked channels wait for an explicit playback action.
+
+Category, sort and search are retained per profile and catalogue. Session navigation retains the selected item, row offsets and scroll position across return/reload. Detail arrival focuses Play/Resume/Watch live. On a TV, vertical sidebar navigation stays inside the menu, Enter loads without moving focus into the catalogue, and Right enters the selected destination. A pending virtual draw cannot steal focus back from the menu.
+
+Live cards, channel details and player controls show the current programme's title, times, duration and progress when EPG is available. The channel itself has no finite runtime or VOD seek controls. Programme updates share a bounded feed per visible list, respect channel time shifts, refresh the clock every 15 seconds and the guide every five minutes. Missing listings remain explicit; progress is never invented.
+
+`src/navigation.ts` centralizes spatial navigation, modal/player focus scopes, repeat handling, row positions and restoration by route. `src/virtual.ts` mounts only a visible window, with disposed Solid owners and bounded image elements. The catalogue worker performs pagination, filtering, searching and sorting away from the UI thread; its query cache and the details cache have explicit limits.
+
+The player loads existing public hls.js, mpegts.js and Shaka libraries on demand. Direct playback can fall back to the existing server remux/transcode API; this requires ffmpeg on the server. Audio, text subtitles, external subtitle search, Cast, mini player and server quality/source selection have independent Modern controls. Multiview uses independent players and reports all active provider connections.
+
+Modern currently uses Solid's DOM renderer, not LightningJS/WebGL. TV hardware frame rate, DRM, picture subtitle decoding, legacy offline-download interoperability and every provider-specific playback path have not been certified. Advanced administration exposes the persisted configuration in translated editor panels; it does not yet reproduce every specialized Legacy editor.
+
+## Verification
+
+```powershell
+npm --prefix modern run check
+npm --prefix modern run build
+npm --prefix modern test
+node --test test/modern.test.js test/i18n.test.js test/authfix.test.js test/backup.test.js
+```
+
+The Modern tests cover interface migration, dictionary discovery, RTL metadata, interpolation parity, request-scoped TMDB metadata/trailers, catch-up bounds, persisted personal-action states, optimistic rollback, isolated catalogue preferences and programme boundaries/time shifts. Browser verification on a local copy covers real background trailer playback, personal actions, repeated presses, two-tab synchronization, rollback, profile-only language changes, compact persistence, spacing, mobile overflow, filter/position restoration and remote menu navigation during asynchronous rendering. Controlled playback fixtures verify live background promotion reuses one stream, film details never autoplay the film, and preview pause/mute/reduced-motion/cleanup. Normal/reduced captures were reviewed for poster-to-detail, carousel and row pagination continuity through Impeccable's fallback review protocol; this is not physical TV frame-rate certification.
