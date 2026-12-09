@@ -18,6 +18,7 @@ let currentRoute = '', routeAbort: AbortController | undefined, eventSource: Eve
 const nav = new Navigation(() => { if (history.length > 1 && currentRoute !== '#/home') history.back(); else if (currentRoute !== '#/home') go('home'); else exitTV(); });
 function exitTV() { const w = window as any; if (w.TvApp?.exit) w.TvApp.exit(); else if (w.tizen?.application) w.tizen.application.getCurrentApplication().exit(); else if (w.PalmSystem?.platformBack) w.PalmSystem.platformBack(); }
 function go(path: string) { const hash = '#/' + path; if (location.hash === hash) render(); else location.hash = hash; }
+function chooseMenu(path: string) { nav.select('#/' + path); toggleDrawer(false, false); document.body.classList.add('sidebar-dismissed'); go(path); }
 async function reloadMe() { const [me, follow] = await Promise.all([api('/api/me'), api('/api/series-follow').catch(() => undefined)]); ctx.me = me.profile; ctx.personal.replace(me.data, follow); ctx.settings = me.settings; document.documentElement.classList.toggle('reduce-motion', !!ctx.data.prefs.reduceMotion); }
 function open(item: Item) { capturePoster(item); go((item.t === 'live' || item.t === 'radio' ? 'channel/' : 'title/') + key(item.t === 'episode' ? item.sk || item.k : item.k)); }
 function render() {
@@ -30,6 +31,7 @@ function render() {
   const primary = ['home', 'live', 'guide', 'movies', 'series', 'mine', 'search', 'settings'];
   for (const a of Array.from(document.querySelectorAll<HTMLAnchorElement>('.sidebar a[data-page], .mobile-nav a[data-page]'))) { const active = a.dataset.page === name || (a.dataset.page === 'more' && !primary.includes(name) && name !== 'title' && name !== 'channel'); a.classList.toggle('active', active); if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   main.replaceChildren();
+  if (nav.selecting(route)) main.focus({ preventScroll: true });
   routeDispose = createRoot(dispose => {
     const owner = getOwner(); let active = true; onCleanup(() => { active = false; });
     ctx.mount = fn => { if (active) runWithOwner(owner, fn); };
@@ -43,6 +45,7 @@ function render() {
   });
 }
 function toggleDrawer(open: boolean, returnFocus = true) {
+  if (open) document.body.classList.remove('sidebar-dismissed');
   document.body.classList.toggle('sidebar-open', open);
   const button = document.getElementById('menu-toggle'); button?.setAttribute('aria-expanded', String(open));
   for (const id of ['main', 'mobile-nav']) { const element = document.getElementById(id); if (element) (element as HTMLElement & { inert: boolean }).inert = open; }
@@ -54,9 +57,11 @@ function shell() {
   shellDispose = createRoot(dispose => {
     const brand = el('a', { class: 'brand', href: '#/home', 'aria-label': ctx.settings.brand?.name || 'Superstation' }, el('span', { class: 'brand-mark', 'aria-hidden': 'true' }, icon('play')), el('span', { class: 'brand-copy', content: ctx.settings.brand?.name || 'Superstation' }), el('small', { text: 'modern' }));
     const side = el('aside', { class: 'sidebar', label: 'navigation' }, brand, el('nav', { class: 'primary-nav', label: 'navigation' }));
+    side.addEventListener('pointerenter', () => document.body.classList.remove('sidebar-dismissed'));
+    side.addEventListener('click', event => { const target = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#/"]'); if (target && side.contains(target)) { event.preventDefault(); chooseMenu(target.getAttribute('href')!.slice(2)); } });
     const links: [string, string, string][] = [['search', 'search', 'search'], ['home', 'home', 'home'], ['live', 'liveTV', 'live'], ['guide', 'guide', 'guide'], ['movies', 'movies', 'film'], ['series', 'series', 'series'], ['mine', 'myList', 'list'], ['more', 'more', 'dots']];
     for (const [path, label, symbol] of links) { if (ctx.settings.off?.[path]) continue; const a = link(label, '#/' + path, symbol, 'nav-link'); a.dataset.page = path; a.dataset.focusId = 'nav-' + path; createEffect(() => { a.setAttribute('aria-label', t(label)); a.setAttribute('title', t(label)); }); side.querySelector('nav')!.append(a); }
-    const profileButton = el('button', { type: 'button', class: 'profile-button', label: 'profile', 'data-focus-id': 'profile', onclick: () => go('settings?section=profile') }, el('span', { class: 'avatar', content: ctx.me.name.slice(0, 1) }), el('span', { class: 'profile-copy', content: ctx.me.name })); side.append(profileButton);
+    const profileButton = el('button', { type: 'button', class: 'profile-button', label: 'profile', 'data-focus-id': 'profile', onclick: () => chooseMenu('settings?section=profile') }, el('span', { class: 'avatar', content: ctx.me.name.slice(0, 1) }), el('span', { class: 'profile-copy', content: ctx.me.name })); side.append(profileButton);
     createEffect(() => {
       const prefs = ctx.personal.read().prefs || {}, root = document.documentElement;
       root.classList.toggle('reduce-motion', !!prefs.reduceMotion); if (prefs.reduceMotion) cancelMotion();

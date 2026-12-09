@@ -325,3 +325,40 @@ html[dir=rtl] .hero-shade { background: linear-gradient(0deg, var(--bg), #080808
   .hero-body .actions > .state-button:last-child { display: inline-flex; min-width: 48px; padding: 11px; }
   .hero-body .actions > .state-button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 }
+
+/* A confirmed menu choice closes the rail even while the pointer still hovers over it. */
+@media (min-width: 601px) {
+  .sidebar-dismissed .sidebar:hover, .sidebar-dismissed .sidebar:focus-within { width: var(--sidebar); box-shadow: none; }
+  .sidebar-dismissed .sidebar .brand-copy, .sidebar-dismissed .sidebar .profile-copy, .sidebar-dismissed .sidebar .nav-link span { opacity: 0; }
+}
+.sidebar::-webkit-scrollbar { display: none; width: 0; height: 0; }
+/* Remote input also needs a focus ring on TV engines without :focus-visible support. */
+.remote-navigation a:focus, .remote-navigation button:focus, .remote-navigation input:focus, .remote-navigation select:focus, .remote-navigation textarea:focus, .remote-navigation summary:focus, .remote-navigation [tabindex="0"]:focus { outline: var(--focus-width) solid var(--focus); outline-offset: 4px; }
+.remote-navigation .settings-tab:focus { outline-offset: -4px; }
+.remote-navigation .poster:focus { outline: none; }
+.remote-navigation .poster:focus .poster-art { outline: var(--focus-width) solid var(--focus); outline-offset: 4px; transform: scale(1.02); }
+.view:focus { outline: none; }
+/* Fit every destination and the profile into short TV webviews without a scrolling rail. */
+@media (max-height: 760px) {
+  html .sidebar { padding-block: 8px; overflow-y: hidden; scrollbar-width: none; }
+  html .sidebar .brand { min-height: 40px; margin-block-end: 8px; flex-shrink: 0; }
+  html .sidebar .primary-nav { gap: 2px; flex: 0 0 auto; }
+  html .sidebar .nav-link { height: 44px; min-height: 44px; padding-block: 0; line-height: 1.2; }
+  html .sidebar .nav-link:last-child { margin-block-start: 0; }
+  html .sidebar .profile-button { min-height: 44px; padding-block: 0; margin-block-start: auto; flex-shrink: 0; }
+}
+@media (max-height: 480px) {
+  html .sidebar { padding-block: 6px; }
+  html .sidebar .brand { min-height: 36px; margin-block-end: 6px; }
+  html .sidebar .nav-link { height: 40px; min-height: 40px; font-size: .9375rem; }
+  html .sidebar .profile-button { min-height: 40px; }
+  html .sidebar .profile-button .avatar { width: 36px; height: 36px; }
+}
+@media (max-height: 430px) {
+  html .sidebar .brand { min-height: 32px; margin-block-end: 4px; }
+  html .sidebar .brand-mark { width: 28px; height: 28px; }
+  html .sidebar .primary-nav { gap: 1px; }
+  html .sidebar .nav-link { height: 36px; min-height: 36px; font-size: .875rem; }
+  html .sidebar .profile-button { min-height: 36px; }
+  html .sidebar .profile-button .avatar { width: 30px; height: 30px; }
+}

@@ -9,10 +9,12 @@ export class Navigation {
   private saved: [string, Position][] = [];
   private lastContent?: HTMLElement;
   private enterRoute = '';
+  private firstRoute = '';
   private lastPress = 0;
   constructor(private back: () => void) {
     document.addEventListener('keydown', e => this.key(e), true);
-    document.addEventListener('focusin', e => { const n = e.target as HTMLElement, row = n.closest('[data-list-id]') as HTMLElement; if (n.closest('main')) this.lastContent = n; if (n.closest('.sidebar')) for (const list of Array.from(document.querySelectorAll<Virtual>('main [data-list-id]'))) list.cancelFocus?.(); if (row && n.dataset.index) this.rowFocus.set(row.dataset.listId!, Number(n.dataset.index)); });
+    document.addEventListener('pointerdown', () => document.body.classList.remove('remote-navigation'), true);
+    document.addEventListener('focusin', e => { const n = e.target as HTMLElement, row = n.closest('[data-list-id]') as HTMLElement; if (n.closest('main')) this.lastContent = n; if (n.closest('.sidebar')) { document.body.classList.remove('sidebar-dismissed'); for (const list of Array.from(document.querySelectorAll<Virtual>('main [data-list-id]'))) list.cancelFocus?.(); } if (row && n.dataset.index) this.rowFocus.set(row.dataset.listId!, Number(n.dataset.index)); });
   }
   private scope(): HTMLElement {
     return Array.from(document.querySelectorAll<HTMLElement>('dialog[open]')).pop() || document.querySelector<HTMLElement>('#playback .player:not(.mini)') || (document.body.classList.contains('sidebar-open') ? document.querySelector<HTMLElement>('.sidebar') : null) || document.body;
@@ -21,7 +23,7 @@ export class Navigation {
   focus(n?: HTMLElement | null) { if (!n) return; n.focus({ preventScroll: true }); n.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' }); }
   private identity(n: HTMLElement) { return n?.dataset.focusId ? 'item:' + n.dataset.focusId : n?.id ? 'id:' + n.id : n?.getAttribute('href') ? 'link:' + n.getAttribute('href') : n?.dataset.control ? 'control:' + n.dataset.control : ''; }
   profile(id: string) {
-    if (this.profileId === id) return; this.profileId = id; this.memory.clear(); this.rowFocus.clear(); this.saved = [];
+    if (this.profileId === id) return; this.profileId = id; this.memory.clear(); this.rowFocus.clear(); this.saved = []; this.enterRoute = ''; this.firstRoute = ''; this.lastContent = undefined;
     try { const saved = JSON.parse(sessionStorage.getItem('superstation.modern.navigation.' + id) || '[]'); if (Array.isArray(saved)) for (const [route, p] of saved.slice(-40)) if (typeof route === 'string' && p && typeof p.id === 'string' && Number.isFinite(p.y) && Array.isArray(p.rows)) { this.memory.set(route, p); this.saved.push([route, p]); } } catch { /* Invalid or unavailable session storage uses in-memory navigation. */ }
   }
   save(route: string) {
@@ -33,13 +35,22 @@ export class Navigation {
     this.memory.set(route, position); this.saved = [...this.saved.filter(([r]) => r !== route), [route, position] as [string, Position]].slice(-40);
     try { sessionStorage.setItem('superstation.modern.navigation.' + this.profileId, JSON.stringify(this.saved)); } catch {}
   }
+  select(route: string) { this.enterRoute = route; this.firstRoute = route; }
+  selecting(route: string) { return this.firstRoute === route; }
   restore(route: string, intoContent = false) {
-    const enter = intoContent || this.enterRoute === route;
+    const firstSelection = this.firstRoute === route, enter = firstSelection || intoContent || this.enterRoute === route;
     if (!enter && window.innerWidth > 600 && document.activeElement?.closest('.sidebar')) return;
     if (enter) this.enterRoute = '';
     const play = document.querySelector<HTMLElement>('main .detail-body .actions .button.primary');
     if (/^#\/(title|channel)\//.test(route) && play) { this.focus(play); return; }
     const first = () => document.querySelector<HTMLElement>('main .hero .primary,main button,main a,main input,main select');
+    if (firstSelection) {
+      window.scrollTo(0, 0);
+      const grid = document.querySelector<Virtual>('main .virtual-grid');
+      if (grid?.jump) { this.firstRoute = ''; grid.jump(0); }
+      else { const target = first(); if (target) { this.firstRoute = ''; this.focus(target); } else this.enterRoute = route; }
+      return;
+    }
     const p = this.memory.get(route); if (!p || (enter && p.scope !== 'main')) { const grid = document.querySelector<Virtual>('main .virtual-grid'); if (grid?.jump) grid.jump(0); else { const target = first(); if (target) this.focus(target); else if (enter) this.enterRoute = route; } return; }
     window.scrollTo(0, p.y);
     for (const [id, x] of p.rows) { const row = Array.from(document.querySelectorAll<HTMLElement>('[data-list-id]')).find(r => r.dataset.listId === id); if (row) row.scrollLeft = x; }
@@ -48,6 +59,7 @@ export class Navigation {
   }
   private key(e: KeyboardEvent) {
     const code = e.keyCode, name = e.key;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(name) && !document.body.classList.contains('remote-navigation')) document.body.classList.add('remote-navigation');
     if (['BrowserBack', 'GoBack'].includes(name) || [10009, 461].includes(code) || name === 'Escape') {
       const dialog = document.querySelector<HTMLDialogElement>('dialog[open]:last-of-type');
       if (dialog) { e.preventDefault(); e.stopImmediatePropagation(); dialog.dispatchEvent(new Event('cancel', { cancelable: true })); return; }
@@ -66,10 +78,10 @@ export class Navigation {
     const menu = from?.closest<HTMLElement>('.sidebar'), rtl = document.documentElement.dir === 'rtl';
     if (menu) {
       e.preventDefault(); e.stopImmediatePropagation();
-      if (direction < 2) { this.enterRoute = ''; const links = Array.from(menu.querySelectorAll<HTMLElement>('.nav-link,.profile-button')).filter(n => this.visible(n)); const index = links.indexOf(from); this.focus(links[Math.max(0, Math.min(links.length - 1, index + (direction === 0 ? -1 : 1)))]); }
+      if (direction < 2) { this.enterRoute = ''; this.firstRoute = ''; const links = Array.from(menu.querySelectorAll<HTMLElement>('.nav-link,.profile-button')).filter(n => this.visible(n)); const index = links.indexOf(from); this.focus(links[Math.max(0, Math.min(links.length - 1, index + (direction === 0 ? -1 : 1)))]); }
       else if (direction === (rtl ? 2 : 3)) {
         const destination = from.getAttribute('href') || (from.dataset.focusId === 'profile' ? '#/settings?section=profile' : '');
-        if (destination && destination !== (location.hash || '#/home')) { this.enterRoute = destination; from.click(); }
+        if (destination) { this.enterRoute = destination; from.click(); }
         else this.restore(location.hash || '#/home', true);
       }
       return;

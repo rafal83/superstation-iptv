@@ -50,12 +50,14 @@ export function browse(ctx: Context, view: HTMLElement, kind: string, params: UR
   const search = el('input', { class: 'input search-input', type: 'search', label: 'search', placeholder: 'search.placeholder', value: params.has('q') ? params.get('q') || '' : saved.search, autocomplete: 'off' });
   const tools = el('div', { class: 'filters' }, search), host = el('div'); view.append(heading(kind), tools, host);
   let group = saved.group, sort = saved.sort, ticket = 0, timeout: ReturnType<typeof setTimeout>, disposeList: (() => void) | undefined;
+  let latestLoad: Promise<void> | undefined;
   const groups = select('category', [{ value: '', label: 'allCategories' }], '', value => { group = value; return load(); }); tools.append(groups);
   tools.append(select('sort', [{ value: 'new', label: 'sort.new' }, { value: 'az', label: 'sort.az' }, { value: 'rating', label: 'sort.rating' }], sort, v => { sort = v; return load(); }));
-  async function load() {
+  function load(): Promise<void> { const job = loadResult(); latestLoad = job; return job; }
+  async function loadResult(): Promise<void> {
     writeBrowseState(ctx.me.id, kind, { group, sort, search: search.value });
     const current = ++ticket, query = { type, search: search.value, group, sort, keys: kind === 'mine' ? [...(ctx.personal.read().list || []), ...(ctx.personal.read().favs || [])] : undefined };
-    const result = await ctx.catalog.query({ ...query, limit: 1 }); const { createRoot } = await import('solid-js'); if (current !== ticket) return;
+    const result = await ctx.catalog.query({ ...query, limit: 1 }); const { createRoot } = await import('solid-js'); if (current !== ticket) { if (!ctx.signal.aborted) await latestLoad; return; }
     ctx.mount(() => {
       if (groups.options.length === 1) for (const g of result.groups) groups.append(el('option', { value: g, content: g }));
       groups.value = group;

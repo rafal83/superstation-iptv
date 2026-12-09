@@ -60,3 +60,8 @@
 - Decided by: User
 - Why: Automatically finished films were excluded by the ranking engine, but there was no manual action for titles seen elsewhere, and the carousel used unfiltered catalogue fallbacks. An explicit per-profile override now complements playback completion without inventing viewing history or changing likes. One shared exclusion policy filters cached API results and Modern home discovery before pagination; the ordinary catalogue stays browsable.
 - Rests on: Persistence/profile-isolation tests, worker cache/pagination tests and real-data browser checks for two-tab exclusion, reload, undo, failed-request rollback and authenticated API validation.
+
+## 2026-12-09 · Menu confirmation closes and starts the destination at its first item
+- Decided by: User
+- Why: The actual TV capture uses a short 933x521 webview and clipped the profile, with a scrollbar in the rail. Height-aware spacing now fits the entire menu. The user also changed the desired confirmation behavior: Enter/OK, Right and pointer selection close the menu and focus the destination's first content item. This supersedes the earlier decision to retain menu focus after Enter. Filters remain remembered, and returning from a detail still restores the selected item.
+- Rests on: Browser measurements at eight viewport sizes and three interface scales; keyboard/pointer/mobile checks for initial selection, reselection, visible remote focus, closed rail width and retained filters/detail position. A delayed worker-query test verifies that readiness follows the latest catalogue result before applying first-item focus.
