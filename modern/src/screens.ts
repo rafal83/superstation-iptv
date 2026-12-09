@@ -119,6 +119,15 @@ export async function title(ctx: Context, view: HTMLElement, id: string) {
     if (first && !isLive(first) && ctx.settings.allowDownloads) secondary.append(link('download', `/api/download/${key(first.k)}`, 'download', 'button'), button('download.offline', () => saveDownload(first), 'download'));
     const refresh = () => { ctx.catalog.details.clear(); const language = locale(); void ctx.catalog.detail(id, undefined, selectedSeason).then(d => ctx.mount(() => { if (view.isConnected && language === locale()) { titleText.textContent = d.localizedTitle || d.n; plot.textContent = d.plot || ''; updateEpisodes?.(d.episodes || []); const img = image(d.bd || d.i || '', 1280); if (img) art.style.backgroundImage = `url(${JSON.stringify(img)})`; } })).catch(notifyError); }; onCleanup(onLanguage(refresh));
     if (item.t === 'live' || item.t === 'radio') secondary.append(button('recordNow', () => api('/api/dvr/now', { k: item.k }).then(() => notice('recording.scheduled')), 'record'));
+    if (item.t === 'movie' || item.t === 'show') {
+      // Recommendations must never delay the sheet or move its initial Play focus.
+      const related = el('div'); view.append(related);
+      void api<{ items: Item[] }>(`/api/modern/related/${key(item.k)}`, undefined, 'GET', ctx.signal)
+        .then(({ items }) => ctx.mount(() => {
+          const excluded = new Set(excludedKeys(ctx.personal.read()));
+          row(ctx, related, 'relatedTitles', items.filter(i => i.k !== item.k && !excluded.has(i.k)));
+        })).catch(() => { /* An optional discovery row must not interrupt playback or the sheet. */ });
+    }
   });
 }
 export function guide(ctx: Context, view: HTMLElement, params: URLSearchParams) { return guideScreen(ctx, view, params, programActions); }

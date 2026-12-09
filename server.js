@@ -1225,6 +1225,13 @@ route('GET', '/api/recs', async (req, res, p, q, ctx) => {
   const r = await recs.fresh(prof.id, q.get('force') ? 0 : 6 * 3600e3);
   return r || { top: [], rows: [], household: [] };
 });
+route('GET', '/api/modern/related/:k', async (req, res, p, q, ctx) => {
+  const prof = requireProfile(ctx), seed = item(ctx, p.k);
+  const allowed = it => goodCopies(it).length > 0 && !(overrides.hasLocks && overrides.isLocked(it, k => catalog.get(k)) && !overrides.allowed(ctx));
+  const keys = await recs.related(prof.id, seed, { allow: allowed });
+  // Return the small row directly: a TV may still be loading later catalogue pages in its worker.
+  return { items: keys.map(k => catalog.visible(prof, k)).filter(it => it && allowed(it)).map(it => Catalog.compact(it)) };
+});
 
 // ---- search, beyond the names (the names themselves: web/js/search.js, in the browser)
 // People — actors, directors and creators, from the provider's details and TMDB's (both) — the other names titles go by
