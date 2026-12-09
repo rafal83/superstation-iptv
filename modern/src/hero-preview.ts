@@ -4,6 +4,7 @@ import { button, el, icon, live } from './dom';
 import { locale, onLanguage, t } from './i18n';
 import type { Context } from './context';
 import type { Item } from './types';
+import { youtubeEmbed } from './youtube';
 let youtube: Promise<any> | undefined;
 function youtubeAPI() {
   const global = window as any; if (global.YT?.Player) return Promise.resolve(global.YT);
@@ -36,9 +37,8 @@ export function heroPreview(ctx: Context, hero: HTMLElement, featured: Item) {
     if (busy || player || !id || stopped) return; busy = true; const ticket = ++version;
     try {
       const YT = await youtubeAPI(); if (stopped || ticket !== version || blocked() || !wanted) { busy = false; return; }
-      const frame = el('iframe', { class: 'hero-preview-frame', title: t('hero.preview.title'), tabindex: '-1', 'aria-hidden': 'true', allow: 'autoplay; encrypted-media', referrerpolicy: 'strict-origin-when-cross-origin' });
-      const params = new URLSearchParams({ enablejsapi: '1', origin: location.origin, autoplay: '1', mute: '1', controls: '0', playsinline: '1', rel: '0', disablekb: '1', hl: locale() });
-      frame.src = `https://www.youtube-nocookie.com/embed/${id}?${params}`; layer.append(frame);
+      const frame = el('iframe', { ...youtubeEmbed(id, location.origin, locale(), true), class: 'hero-preview-frame', title: t('hero.preview.title'), tabindex: '-1', 'aria-hidden': 'true' });
+      layer.append(frame);
       player = new YT.Player(frame, { events: {
         onReady: () => { if (stopped || ticket !== version) return; busy = false; ready = true; player.mute(); setMuted(true); sync(); },
         onStateChange: (event: any) => { if (stopped || ticket !== version) return; const active = event.data === 1 && wanted && !blocked(); setPlaying(active); hero.classList.toggle('preview-playing', active); if (active) clearTimeout(loadTimer); if (event.data === 0) { wanted = false; userPaused = true; sync(); } },

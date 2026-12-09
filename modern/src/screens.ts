@@ -13,6 +13,7 @@ import { excludedKeys, isSeen } from '../shared/seen';
 import { isLive, programmeFeed, programmeInfo } from './programmes';
 import { featuredCarousel } from './featured-carousel';
 import { heroPreview } from './hero-preview';
+import { youtubeEmbed } from './youtube';
 import { readBrowseState, writeBrowseState } from './browse-state';
 export function heading(id: string, extra?: HTMLElement) { return el('header', { class: 'page-heading' }, el('div', {}, el('h1', { text: id })), extra); }
 function empty() { return el('div', { class: 'empty' }, el('h2', { text: 'empty' }), el('p', { text: 'empty.help' })); }
@@ -90,7 +91,7 @@ export async function title(ctx: Context, view: HTMLElement, id: string) {
       item.t === 'movie' || item.t === 'show' ? seenButton(ctx, item) : null,
       first ? queueButton(ctx, first) : null,
       first ? button('watchParty', async () => { const party = await api('/api/party', { k: first.k, n: first.n, t: first.t, i: first.i }); ctx.go(`party/${party.id}`); }, 'chat', 'glass') : null,
-      item.tr ? button('trailer', () => { void modal('trailer', body => { const match = /(?:v=|youtu\.be\/|embed\/)([\w-]{11})/.exec(item.tr) || /^([\w-]{11})$/.exec(item.tr); if (match) body.append(el('iframe', { src: `https://www.youtube-nocookie.com/embed/${match[1]}?autoplay=1`, allow: 'autoplay; fullscreen', title: item.n, class: 'trailer' })); }); }, 'play', 'glass') : null);
+      item.tr ? button('trailer', () => { void modal('trailer', body => { const match = /(?:v=|youtu\.be\/|embed\/)([\w-]{11})/.exec(item.tr) || /^([\w-]{11})$/.exec(item.tr); if (match) body.append(el('iframe', { ...youtubeEmbed(match[1], location.origin, locale()), title: item.n, class: 'trailer' })); }); }, 'play', 'glass') : null);
     detail.querySelector('.detail-body')!.append(actions);
     if (isLive(item)) { const feed = programmeFeed(ctx.signal); feed.watch([item]); detail.querySelector('.detail-body')!.insertBefore(programmeInfo(item, () => feed.current(item)), plot); }
     if (item.t === 'live') {
