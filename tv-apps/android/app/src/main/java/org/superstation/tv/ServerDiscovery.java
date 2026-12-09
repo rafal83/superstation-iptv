@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class ServerDiscovery {
     private static final String SERVICE_TYPE = "_superstation._tcp.";
-    private static final int[] DEFAULT_PORTS = new int[]{8080, 3000};
+    private static final int[] DEFAULT_PORTS = new int[]{8080, 8060, 3000};
 
     interface Listener {
         void onServerFound(String name, String url);
