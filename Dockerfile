@@ -26,6 +26,7 @@ COPY web ./web
 COPY public ./public
 COPY extension ./extension
 COPY modern/lang ./modern/lang
+COPY modern/shared ./modern/shared
 COPY modern/legacy-switch.js ./modern/legacy-switch.js
 COPY modern/sw.js ./modern/sw.js
 COPY --from=modern-build /modern/dist ./modern/dist

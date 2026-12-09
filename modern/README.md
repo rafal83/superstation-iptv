@@ -34,6 +34,8 @@ The home banner offers six mixed films/series through a manual carousel. Its art
 
 Category, sort and search are retained per profile and catalogue. Session navigation retains the selected item, row offsets and scroll position across return/reload. Detail arrival focuses Play/Resume/Watch live. On a TV, vertical sidebar navigation stays inside the menu, Enter loads without moving focus into the catalogue, and Right enters the selected destination. A pending virtual draw cannot steal focus back from the menu.
 
+Film/series details expose a reversible Seen action. Its explicit profile override is stored separately from playback, ratings and lists; automatic completion still counts as seen. Completing another viewing supersedes an earlier manual unseen choice. One shared policy removes seen, hidden and disliked titles from cached recommendation responses and every home discovery source, including fallback carousel titles, before worker pagination. Catalogue browsing remains available. Changes update open Modern home screens through the shared profile events. Marking one episode complete does not mark its entire series seen.
+
 Live cards, channel details and player controls show the current programme's title, times, duration and progress when EPG is available. The channel itself has no finite runtime or VOD seek controls. Programme updates share a bounded feed per visible list, respect channel time shifts, refresh the clock every 15 seconds and the guide every five minutes. Missing listings remain explicit; progress is never invented.
 
 `src/navigation.ts` centralizes spatial navigation, modal/player focus scopes, repeat handling, row positions and restoration by route. `src/virtual.ts` mounts only a visible window, with disposed Solid owners and bounded image elements. The catalogue worker performs pagination, filtering, searching and sorting away from the UI thread; its query cache and the details cache have explicit limits.
@@ -48,7 +50,7 @@ Modern currently uses Solid's DOM renderer, not LightningJS/WebGL. TV hardware f
 npm --prefix modern run check
 npm --prefix modern run build
 npm --prefix modern test
-node --test test/modern.test.js test/i18n.test.js test/authfix.test.js test/backup.test.js
+node --test test/modern.test.js test/seen.test.js test/recs.test.js test/i18n.test.js test/authfix.test.js test/backup.test.js
 ```
 
 The Modern tests cover interface migration, dictionary discovery, RTL metadata, interpolation parity, request-scoped TMDB metadata/trailers, catch-up bounds, persisted personal-action states, optimistic rollback, isolated catalogue preferences and programme boundaries/time shifts. Browser verification on a local copy covers real background trailer playback, personal actions, repeated presses, two-tab synchronization, rollback, profile-only language changes, compact persistence, spacing, mobile overflow, filter/position restoration and remote menu navigation during asynchronous rendering. Controlled playback fixtures verify live background promotion reuses one stream, film details never autoplay the film, and preview pause/mute/reduced-motion/cleanup. Normal/reduced captures were reviewed for poster-to-detail, carousel and row pagination continuity through Impeccable's fallback review protocol; this is not physical TV frame-rate certification.

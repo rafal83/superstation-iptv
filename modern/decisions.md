@@ -55,3 +55,8 @@
 - Decided by: User
 - Why: Category/sort choices and catalogue position must survive returning from a detail. Menu up/down should never jump into a poster, including while a destination or virtual viewport finishes loading. Enter keeps menu focus; Right enters the intended catalogue.
 - Rests on: Profile/catalogue isolation tests and rapid keyboard sequence, reload and delayed-draw browser checks.
+
+## 2026-12-09 · Reversible seen status excludes discovery suggestions
+- Decided by: User
+- Why: Automatically finished films were excluded by the ranking engine, but there was no manual action for titles seen elsewhere, and the carousel used unfiltered catalogue fallbacks. An explicit per-profile override now complements playback completion without inventing viewing history or changing likes. One shared exclusion policy filters cached API results and Modern home discovery before pagination; the ordinary catalogue stays browsable.
+- Rests on: Persistence/profile-isolation tests, worker cache/pagination tests and real-data browser checks for two-tab exclusion, reload, undo, failed-request rollback and authenticated API validation.

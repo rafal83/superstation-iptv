@@ -51,3 +51,20 @@ test('an old profile request cannot change a newly selected profile', async () =
   const request = oldProfile.toggle('list', 'new'); pending.resolve({ on: true }); await request;
   assert.equal(oldProfile.has('list', 'new'), true); assert.equal(newProfile.has('list', 'new'), false);
 });
+
+test('seen actions are optimistic, coalesced, reversible and independent of playback history', async () => {
+  const pending = deferred(), calls = [], movie = { k: 'film', n: 'Film', t: 'movie' };
+  const state = new PersonalState({ ...initial(), seen: {}, history: [] }, {}, async (...args) => { calls.push(args); return pending.promise; });
+  const first = state.markSeen(movie), repeated = state.markSeen(movie); assert.equal(state.seen(movie), true); assert.equal(state.busy('seen:film'), true);
+  await Promise.resolve(); assert.equal(calls.length, 1); assert.deepEqual(calls[0], ['/api/seen/film', { on: true }, 'PUT']);
+  pending.resolve({ on: true }); await first; await repeated; assert.equal(state.seen(movie), true); assert.deepEqual(state.read().history, []); assert.deepEqual(state.read().ratings, initial().ratings);
+  const undo = new PersonalState(state.read(), {}, async (_path, body) => ({ on: body.on })); await undo.markSeen(movie); assert.equal(undo.seen(movie), false);
+});
+test('a failed seen update rolls back and automatic completion clears an earlier unseen override', async () => {
+  const movie = { k: 'film', n: 'Film', t: 'movie' }, pending = deferred(), state = new PersonalState({ ...initial(), seen: {} }, {}, () => pending.promise);
+  const action = state.markSeen(movie); state.update({ list: ['independent'] }); pending.reject(new Error('offline')); await assert.rejects(action, /offline/);
+  assert.equal(state.seen(movie), false); assert.deepEqual(state.read().list, ['independent']);
+  state.update({ seen: { film: false }, progress: { film: { w: true } } }); assert.equal(state.seen(movie), false);
+  state.progress('film', { w: true, seenOverrideCleared: true }); assert.equal(state.seen(movie), true);
+  state.progress('film', null); assert.equal(state.seen(movie), true);
+});

@@ -1603,12 +1603,24 @@ route('GET', '/api/epg/search', (req, res, p, q, ctx) => {
 });
 
 // ---- your data
+route('PUT', '/api/seen/:k', async (req, res, p, q, ctx) => {
+  const prof = requireProfile(ctx), it = item(ctx, p.k);
+  if (it.t !== 'movie' && it.t !== 'show') throw new HttpError(400, 'seen.error.type');
+  const body = await readObj(req);
+  if (typeof body.on !== 'boolean') throw new HttpError(400, 'seen.error.state');
+  const on = userdata.setSeen(prof.id, it.k, body.on);
+  recs.touch(prof.id, 0);
+  changed(ctx, prof, 'seen');
+  return { on };
+});
 route('POST', '/api/progress', async (req, res, p, q, ctx) => {
   const prof = requireProfile(ctx);
   const b = await readJSON(req);
+  const wasUnseen = userdata.of(prof.id).data.seen?.[b.k] === false;
   const rec = userdata.progress(prof.id, b);
-  hub.toProfile(prof.id, 'progress', { k: b.k, rec }, ctx.conn);
-  return rec || {};
+  const value = rec && wasUnseen && userdata.of(prof.id).data.seen?.[b.k] !== false ? { ...rec, seenOverrideCleared: true } : rec;
+  hub.toProfile(prof.id, 'progress', { k: b.k, rec: value }, ctx.conn);
+  return value || {};
 });
 route('POST', '/api/played', async (req, res, p, q, ctx) => {
   const prof = requireProfile(ctx);

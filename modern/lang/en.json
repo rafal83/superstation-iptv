@@ -394,6 +394,13 @@
     "hero.preview.title": "Trailer of the featured title",
     "featured.choose": "Featured films and series",
     "featured.position": "{current} of {total}",
-    "featured.slide": "Show {n}: {title}"
+    "featured.slide": "Show {n}: {title}",
+    "seen.mark": "Mark as seen",
+    "seen.active": "Already seen",
+    "seen.undo": "Mark as not seen",
+    "seen.saved": "Marked as seen. Removed from suggestions.",
+    "seen.removed": "Seen status removed.",
+    "seen.error.type": "Only films and series can be marked as seen.",
+    "seen.error.state": "Choose whether this title has been seen."
   }
 }

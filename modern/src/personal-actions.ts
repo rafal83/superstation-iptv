@@ -17,5 +17,9 @@ export function listButton(ctx: Context, item: Item) {
 export function ratingButton(ctx: Context, item: Item, value: 1 | -1) {
   return stateButton(value === 1 ? 'like' : 'dislike', () => ctx.personal.rating(item.k) === value, () => ctx.personal.busy(`rating:${item.k}`), value === 1 ? 'rating.like' : 'rating.dislike', value === 1 ? 'rating.liked' : 'rating.disliked', value === 1 ? 'thumbup' : 'thumbdown', value === 1 ? 'thumbup' : 'thumbdown', async () => { await ctx.personal.rate(item.k, value); });
 }
+export function seenButton(ctx: Context, item: Item) {
+  const b = stateButton('seen', () => ctx.personal.seen(item), () => ctx.personal.busy(`seen:${item.k}`), 'seen.mark', 'seen.active', 'check', 'check', async () => { const on = await ctx.personal.markSeen(item); notice(on ? 'seen.saved' : 'seen.removed'); });
+  createEffect(() => b.setAttribute('title', t(ctx.personal.seen(item) ? 'seen.undo' : 'seen.mark'))); return b;
+}
 export function queueButton(ctx: Context, item: Item) { return stateButton('queue', () => ctx.personal.queued(item.k), () => ctx.personal.busy(`queue:${item.k}`), 'queue.add', 'queue.remove', 'series', 'check', () => ctx.personal.queue(item)); }
 export function followButton(ctx: Context, item: Item) { return stateButton('follow', () => ctx.personal.followed(item.k), () => ctx.personal.busy(`follow:${item.k}`), 'followSeries', 'series.unfollow', 'star', 'check', () => ctx.personal.follow(item.k)); }

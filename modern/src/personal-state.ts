@@ -1,6 +1,7 @@
 import { batch, createSignal, type Accessor, type Setter } from 'solid-js';
 import { api, key } from './api';
 import type { Item, RecordData } from './types';
+import { isSeen } from '../shared/seen';
 type Client = (path: string, body?: unknown, method?: string) => Promise<RecordData>;
 type Patch = (data: RecordData) => RecordData;
 export class PersonalState {
@@ -16,12 +17,17 @@ export class PersonalState {
   read(): RecordData { let data = this.base(); for (const patch of Object.values(this.pending())) data = patch(data); return data; }
   replace(data: RecordData, follow?: RecordData) { this.setBase(old => ({ ...data, seriesFollow: follow?.follow ?? old.seriesFollow ?? [], seriesMute: follow?.mute ?? old.seriesMute ?? [] })); }
   update(patch: RecordData) { this.setBase(data => ({ ...data, ...patch })); }
-  progress(k: string, value: RecordData) { this.setBase(data => ({ ...data, progress: { ...(data.progress || {}), [k]: value } })); }
+  progress(k: string, value: RecordData) { if (!value || typeof value !== 'object') return; this.setBase(data => { const seen = { ...(data.seen || {}) }; if (value.seenOverrideCleared) delete seen[k]; return { ...data, seen, progress: { ...(data.progress || {}), [k]: value } }; }); }
   busy(id: string) { return !!this.pending()[id]; }
   has(field: 'list' | 'favs' | 'hidden', k: string) { return (this.read()[field] || []).includes(k); }
   rating(k: string): number { return Number(this.read().ratings?.[k]) || 0; }
   queued(k: string) { return (this.read().queue || []).some((it: Item) => it.k === k); }
   followed(k: string) { return (this.read().seriesFollow || []).includes(k); }
+  seen(item: Item) { return isSeen(this.read(), item); }
+  markSeen(item: Item): Promise<boolean> {
+    const on = !this.seen(item), patch: Patch = data => ({ ...data, seen: { ...(data.seen || {}), [item.k]: on } });
+    return this.mutate(`seen:${item.k}`, patch, async () => !!(await this.client(`/api/seen/${key(item.k)}`, { on }, 'PUT')).on, (confirmed, data) => ({ ...data, seen: { ...(data.seen || {}), [item.k]: confirmed } }));
+  }
   private listPatch(field: string, k: string, on: boolean): Patch { return data => ({ ...data, [field]: on ? [k, ...(data[field] || []).filter((x: string) => x !== k)] : (data[field] || []).filter((x: string) => x !== k) }); }
   private mutate<T>(id: string, optimistic: Patch, request: () => Promise<T>, commit: (result: T, data: RecordData) => RecordData): Promise<T> {
     const active = this.jobs.get(id); if (active) return active as Promise<T>;

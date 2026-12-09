@@ -67,7 +67,7 @@ export function message(raw: string): string {
     loadingErrors.add(code);
     void api<Dictionary>(`/modern/errors/${code}.json`).then(dict => { if (!dict.text || typeof dict.text !== 'object') return; errors.set(code, dict.text); setErrorRevision(v => v + 1); }).catch(() => {}).finally(() => loadingErrors.delete(code));
   }
-  const exact = texts[raw] || active.text[raw]; if (typeof exact === 'string') return exact;
+  const exact = texts[raw] || active.text[raw] || english.text[raw]; if (typeof exact === 'string') return exact;
   for (const source of Object.keys(texts)) {
     if (!source.includes('{') || source.replace(/\{\w+\}/g, '').length < 12 || typeof texts[source] !== 'string') continue;
     const names: string[] = [];

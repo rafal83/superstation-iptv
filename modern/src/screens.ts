@@ -8,7 +8,8 @@ import type { Item, RecordData } from './types';
 import { adminScreen } from './settings';
 import { multiview, downloads, sports, saveDownload } from './extras';
 import { mediaFacts } from './media-facts';
-import { listButton, ratingButton, queueButton, followButton } from './personal-actions';
+import { listButton, ratingButton, queueButton, followButton, seenButton } from './personal-actions';
+import { excludedKeys, isSeen } from '../shared/seen';
 import { isLive, programmeFeed, programmeInfo } from './programmes';
 import { featuredCarousel } from './featured-carousel';
 import { heroPreview } from './hero-preview';
@@ -24,11 +25,12 @@ function row(ctx: Context, target: HTMLElement, id: string, items: Item[], title
   section.append(el('header', { class: 'row-heading' }, heading, el('div', { class: 'row-paging' }, button('previous', () => move(-1), 'back', 'icon-button'), button('next', () => move(1), 'next', 'icon-button'))), list); target.append(section);
 }
 export async function home(ctx: Context, view: HTMLElement) {
+  const data = ctx.personal.read(), exclude = excludedKeys(data), excluded = new Set(exclude);
   const [movies, shows, channels, recs, resumed] = await Promise.all([
-    ctx.catalog.query({ type: 'movie', limit: 32, sort: 'rating' }), ctx.catalog.query({ type: 'show', limit: 24 }), ctx.catalog.query({ type: 'live', limit: 32 }),
+    ctx.catalog.query({ type: 'movie', limit: 32, sort: 'rating', exclude }), ctx.catalog.query({ type: 'show', limit: 24, exclude }), ctx.catalog.query({ type: 'live', limit: 32 }),
     api('/api/recs', undefined, 'GET', ctx.signal).catch(() => ({ top: [], rows: [] })),
-    ctx.catalog.get(Object.entries(ctx.data.progress || {}).filter(([, p]: any) => p.p > 30 && p.d > p.p + 30 && !p.w).sort((a: any, b: any) => b[1].at - a[1].at).slice(0, 40).map(([k]) => k))]);
-  const top = await ctx.catalog.get((recs.top || []).map((x: any) => typeof x === 'string' ? x : x.k).filter(Boolean));
+    ctx.catalog.get(Object.entries(data.progress || {}).filter(([k, p]: any) => p.p > 30 && p.d > p.p + 30 && !p.w && !isSeen(data, { k }) && !(p.sk && data.seen?.[p.sk] === true)).sort((a: any, b: any) => b[1].at - a[1].at).slice(0, 40).map(([k]) => k))]);
+  const top = await ctx.catalog.get((recs.top || []).map((x: any) => typeof x === 'string' ? x : x.k).filter((k: string) => k && !excluded.has(k)));
   ctx.mount(() => {
     view.replaceChildren();
     const featured = top[0] || movies.items.find(i => i.bd) || shows.items.find(i => i.bd) || movies.items[0] || shows.items[0];
@@ -83,6 +85,7 @@ export async function title(ctx: Context, view: HTMLElement, id: string) {
     const watch = () => { if (!first) return; promoted = true; if (ctx.player.previewing && ctx.player.item?.k === first.k) ctx.player.promote(); else return ctx.player.play(first); };
     const actions = el('div', { class: 'actions' }, first ? button(isLive(first) ? 'watchLive' : ctx.data.progress?.[first.k]?.p ? 'resume' : 'play', watch, 'play', 'primary') : null,
       listButton(ctx, item), ratingButton(ctx, item, 1), ratingButton(ctx, item, -1),
+      item.t === 'movie' || item.t === 'show' ? seenButton(ctx, item) : null,
       first ? queueButton(ctx, first) : null,
       first ? button('watchParty', async () => { const party = await api('/api/party', { k: first.k, n: first.n, t: first.t, i: first.i }); ctx.go(`party/${party.id}`); }, 'chat', 'glass') : null,
       item.tr ? button('trailer', () => { void modal('trailer', body => { const match = /(?:v=|youtu\.be\/|embed\/)([\w-]{11})/.exec(item.tr) || /^([\w-]{11})$/.exec(item.tr); if (match) body.append(el('iframe', { src: `https://www.youtube-nocookie.com/embed/${match[1]}?autoplay=1`, allow: 'autoplay; fullscreen', title: item.n, class: 'trailer' })); }); }, 'play', 'glass') : null);

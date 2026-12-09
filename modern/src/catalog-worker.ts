@@ -24,10 +24,10 @@ worker.onmessage = async e => {
     if (action === 'load') { await load(id); return; }
     if (action === 'get') { worker.postMessage({ id, data: q.keys.map((k: string) => index.get(k)).filter(Boolean) }); return; }
     if (action === 'query') {
-      const token = JSON.stringify([q.type, q.search, q.group, q.sort, q.keys, q.locale]); let result = answers.get(token);
+      const token = JSON.stringify([q.type, q.search, q.group, q.sort, q.keys, q.exclude, q.locale]); let result = answers.get(token);
       if (!result) {
-        const wanted = q.keys ? new Set(q.keys) : null, words = norm(q.search || '').split(/\s+/).filter(Boolean);
-        result = items.filter(it => (!q.type || q.type.split(',').includes(it.t)) && (!q.group || it.g === q.group) && (!wanted || wanted.has(it.k)) && words.every((word: string) => norm(it.n).includes(word)));
+        const wanted = q.keys ? new Set(q.keys) : null, excluded = new Set(q.exclude || []), words = norm(q.search || '').split(/\s+/).filter(Boolean);
+        result = items.filter(it => !excluded.has(it.k) && (!q.type || q.type.split(',').includes(it.t)) && (!q.group || it.g === q.group) && (!wanted || wanted.has(it.k)) && words.every((word: string) => norm(it.n).includes(word)));
         if (q.sort === 'az') { const collator = new Intl.Collator(q.locale || 'en', { numeric: true, sensitivity: 'base' }); result.sort((a, b) => collator.compare(a.n, b.n)); }
         else if (q.sort === 'rating') result.sort((a, b) => (b.r || 0) - (a.r || 0));
         else result.sort((a, b) => (b.ad || 0) - (a.ad || 0));

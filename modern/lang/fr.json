@@ -395,6 +395,13 @@
     "hero.preview.title": "Bande-annonce du titre à l’affiche",
     "featured.choose": "Films et séries à l’affiche",
     "featured.position": "{current} sur {total}",
-    "featured.slide": "Afficher {n} : {title}"
+    "featured.slide": "Afficher {n} : {title}",
+    "seen.mark": "Marquer comme vu",
+    "seen.active": "Déjà vu",
+    "seen.undo": "Marquer comme non vu",
+    "seen.saved": "Marqué comme vu. Retiré des suggestions.",
+    "seen.removed": "Statut vu retiré.",
+    "seen.error.type": "Seuls les films et séries peuvent être marqués comme vus.",
+    "seen.error.state": "Indiquez si ce titre a déjà été vu."
   }
 }

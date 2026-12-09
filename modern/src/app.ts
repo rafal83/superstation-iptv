@@ -8,6 +8,7 @@ import { Player } from './player';
 import { screens } from './screens';
 import { downloads } from './extras';
 import { PersonalState } from './personal-state';
+import { excludedKeys } from '../shared/seen';
 import { capturePoster, cancelMotion, presentView } from './motion';
 import type { Context } from './context';
 import type { Item, Profile, RecordData } from './types';
@@ -62,6 +63,9 @@ function shell() {
       const scale = Math.max(.75, Math.min(1.25, Number(prefs.uiScale) || 1));
       root.style.setProperty('--ui-scale', String(scale)); root.dataset.density = scale < .9 ? 'compact' : scale < 1 ? 'balanced' : 'comfortable';
     });
+    let discovery = JSON.stringify(excludedKeys(ctx.personal.read())), refreshDiscovery: ReturnType<typeof setTimeout>;
+    createEffect(() => { const signature = JSON.stringify(excludedKeys(ctx.personal.read())); if (signature !== discovery) { discovery = signature; clearTimeout(refreshDiscovery); refreshDiscovery = setTimeout(() => { if (document.body.dataset.page === 'home') render(); }, 120); } });
+    onCleanup(() => clearTimeout(refreshDiscovery));
     main = el('main', { class: 'view', id: 'main', tabindex: -1 });
     const menuButton = el('button', { type: 'button', id: 'menu-toggle', class: 'menu-toggle icon-button', label: 'navigation', 'aria-controls': 'main-navigation', 'aria-expanded': 'false', onclick: () => toggleDrawer(!document.body.classList.contains('sidebar-open')) }, icon('menu'));
     side.id = 'main-navigation';
