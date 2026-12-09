@@ -52,28 +52,32 @@ export function browse(ctx: Context, view: HTMLElement, kind: string, params: UR
   const search = el('input', { class: 'input search-input', type: 'search', label: 'search', placeholder: 'search.placeholder', value: params.has('q') ? params.get('q') || '' : saved.search, autocomplete: 'off' });
   const clearSearch = button('search.clear', () => { search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true })); search.focus(); }, 'close', 'icon-button search-clear'); clearSearch.hidden = !search.value;
   search.addEventListener('input', () => { clearSearch.hidden = !search.value; });
-  const tools = el('div', { class: 'filters catalog-filters' }, el('div', { class: 'search-field' }, search, clearSearch)), host = el('div'); view.append(heading(kind), tools, host);
-  let group = saved.group, sort = saved.sort, ticket = 0, timeout: ReturnType<typeof setTimeout>, disposeList: (() => void) | undefined;
+  const tools = el('div', { class: 'filters catalog-filters' + (kind === 'live' ? ' has-favourites' : '') }, el('div', { class: 'search-field' }, search, clearSearch)), host = el('div'); view.append(heading(kind), tools, host);
+  let group = saved.group, sort = saved.sort, favourites = kind === 'live' && saved.favourites === true, ticket = 0, timeout: ReturnType<typeof setTimeout>, disposeList: (() => void) | undefined;
   let latestLoad: Promise<void> | undefined;
   const groups = select('category', [{ value: '', label: 'allCategories' }], '', value => { group = value; return load(); }); tools.append(groups);
   tools.append(select('sort', [{ value: 'new', label: 'sort.new' }, { value: 'az', label: 'sort.az' }, { value: 'rating', label: 'sort.rating' }], sort, v => { sort = v; return load(); }));
+  const onlyFavourites = kind === 'live' ? button('catalog.favourites', () => { favourites = !favourites; return load(); }, 'heart', 'catalog-favourites') : undefined;
+  if (onlyFavourites) tools.append(onlyFavourites);
   function load(): Promise<void> { const job = loadResult(); latestLoad = job; return job; }
   async function loadResult(): Promise<void> {
-    writeBrowseState(ctx.me.id, kind, { group, sort, search: search.value });
-    const current = ++ticket, query = { type, search: search.value, group, sort, keys: kind === 'mine' ? [...(ctx.personal.read().list || []), ...(ctx.personal.read().favs || [])] : undefined };
+    writeBrowseState(ctx.me.id, kind, { group, sort, search: search.value, favourites });
+    onlyFavourites?.setAttribute('aria-pressed', String(favourites)); onlyFavourites?.classList.toggle('is-selected', favourites);
+    const data = ctx.personal.read();
+    const current = ++ticket, query = { type, search: search.value, group, sort, keys: kind === 'mine' ? [...(data.list || []), ...(data.favs || [])] : favourites ? data.favs || [] : undefined };
     const result = await ctx.catalog.query({ ...query, limit: 1 }); const { createRoot } = await import('solid-js'); if (current !== ticket) { if (!ctx.signal.aborted) await latestLoad; return; }
     ctx.mount(() => {
       if (groups.options.length === 1) for (const g of result.groups) groups.append(el('option', { value: g, content: g }));
       groups.value = group;
       const selected = document.activeElement as HTMLElement; const focus = host.contains(selected) ? Number(selected.dataset.index) : -1;
       disposeList?.(); host.replaceChildren();
-      if (!result.total) { host.append(empty()); return; }
+      if (!result.total) { host.append(favourites && !data.favs?.length ? el('div', { class: 'empty' }, el('h2', { text: 'guide.noFavourites' }), el('p', { text: 'guide.favouritesHelp' })) : empty()); return; }
       // Each replacement owns its own virtual viewport and releases its listeners and effects.
       disposeList = createRoot(dispose => { const list = virtualList({ id: kind, total: result.total, slice: (offset, limit) => ctx.catalog.query({ ...query, offset, limit }).then(r => r.items), open: ctx.open, progress: ctx.data.progress, channel: type === 'live' || type === 'radio' }); host.append(live(() => plural('catalog.count', result.total)), list); if (focus >= 0) list.jump(focus); return dispose; });
     });
   }
   search.addEventListener('input', () => { clearTimeout(timeout); timeout = setTimeout(() => { void load().catch(notifyError); }, 180); });
-  if (kind === 'mine') { const initial = ctx.personal.read(); let signature = JSON.stringify([initial.list, initial.favs]); createEffect(() => { const data = ctx.personal.read(), next = JSON.stringify([data.list, data.favs]); if (next !== signature) { signature = next; void load().catch(notifyError); } }); }
+  if (kind === 'mine' || kind === 'live') { const signatureOf = (data: RecordData) => JSON.stringify([kind === 'mine' ? data.list : undefined, data.favs]); let signature = signatureOf(ctx.personal.read()); createEffect(() => { const next = signatureOf(ctx.personal.read()); if (next !== signature) { signature = next; if (kind === 'mine' || favourites) void load().catch(notifyError); } }); }
   const off = ctx.catalog.onLoad(() => { void load().catch(notifyError); }); const offLang = onLanguage(() => { void load().catch(notifyError); });
   onCleanup(() => { ticket++; clearTimeout(timeout); disposeList?.(); off(); offLang(); });
   return load();

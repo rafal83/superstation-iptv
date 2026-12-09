@@ -15,6 +15,7 @@
     "guide": "Guide",
     "guide.search": "Search channels",
     "guide.favouritesOnly": "Favourites only",
+    "catalog.favourites": "Favourites",
     "guide.noFavourites": "No favourite channels",
     "guide.favouritesHelp": "Add live channels to your favourites to find them here.",
     "guide.noChannels": "No matching channels",
