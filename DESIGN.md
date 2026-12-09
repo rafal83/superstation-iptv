@@ -66,7 +66,7 @@ Primary actions have a solid accent fill. Keyboard focus uses a 3–4px outline,
 
 Detail arrival focuses Play/Resume/Watch live. In the TV rail, Up/Down remain within the menu. Confirming a destination with Enter/OK, Right or a click closes the menu and focuses its first content item, including when reselecting the active destination. Category and sort choices remain; returning from a detail or reloading restores catalogue position. Background rendering must never take focus away from a menu the user is still navigating. Short TV webviews keep every menu destination and the profile visible without scrolling the rail.
 
-The featured carousel contains six films/series, changes manually and keeps controls stationary while artwork moves for 300ms. Row pagination scrolls continuously for 280ms. Live detail backgrounds play a muted stream that is promoted into the main player without a second connection; films/series use a trailer instead.
+The featured carousel contains six films/series with discreet dashes at the bottom, without a visible counter or previous/next buttons. The banner is its own focus target: Left/Right change titles, Down enters the media actions, Up returns to the menu and OK opens details. Indicators remain clickable and touch devices can swipe. Artwork moves for 300ms without moving foreground controls. Row pagination scrolls continuously for 280ms. Live detail backgrounds play a muted stream that is promoted into the main player without a second connection; films/series use a trailer instead.
 
 ## Do's and Don'ts
 

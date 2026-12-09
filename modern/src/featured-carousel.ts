@@ -10,7 +10,7 @@ import type { Context } from './context';
 import type { Item } from './types';
 export function featuredCarousel(ctx: Context, items: Item[]) {
   const owner = getOwner(), [selected, setSelected] = createSignal(0);
-  const stage = el('div', { class: 'featured-stage' }), host = el('section', { class: 'featured-carousel', label: 'featured.choose' }, stage);
+  const stage = el('div', { class: 'featured-stage' }), host = el('section', { class: 'featured-carousel', label: 'featured.choose', role: 'region', tabindex: 0, 'data-focus-id': 'featured-carousel', 'aria-describedby': 'featured-status featured-hint' }, stage) as HTMLElement & { step: (direction: number) => void };
   let release: (() => void) | undefined, animation: Animation | undefined;
   function show(index: number, direction = 0) {
     const next = (index + items.length) % items.length, item = items[next]; setSelected(next);
@@ -28,12 +28,21 @@ export function featuredCarousel(ctx: Context, items: Item[]) {
       return dispose;
     }); });
   }
-  const pager = el('nav', { class: 'featured-pagination', label: 'featured.choose' }, button('previous', () => show(selected() - 1, -1), 'back', 'icon-button'), live(() => t('featured.position', { current: number(selected() + 1), total: number(items.length) })), button('next', () => show(selected() + 1, 1), 'next', 'icon-button'));
+  host.step = direction => { if (items.length > 1) show(selected() + direction, direction); };
+  const pager = el('nav', { class: 'featured-pagination', label: 'featured.choose', 'data-spatial-skip': true });
   const dots = el('div', { class: 'featured-dots' });
   for (const [index, item] of items.entries()) {
-    const dot = el('button', { type: 'button', class: 'featured-dot', 'data-control': 'featured-' + item.k, onclick: () => { if (index !== selected()) show(index, index > selected() ? 1 : -1); } });
+    const dot = el('button', { type: 'button', class: 'featured-dot', tabindex: -1, 'data-control': 'featured-' + item.k, onclick: () => { if (index !== selected()) show(index, index > selected() ? 1 : -1); host.focus({ preventScroll: true }); } });
     createEffect(() => { dot.setAttribute('aria-label', t('featured.slide', { n: number(index + 1), title: item.n })); dot.setAttribute('aria-current', String(index === selected())); }); dots.append(dot);
   }
-  pager.append(dots); pager.hidden = items.length < 2; host.append(pager); show(0);
+  const status = live(() => `${t('featured.position', { current: number(selected() + 1), total: number(items.length) })} · ${items[selected()].n}`); status.id = 'featured-status'; status.className = 'sr-only'; status.setAttribute('aria-live', 'polite');
+  pager.append(dots); pager.hidden = items.length < 2; host.append(pager, status, el('span', { id: 'featured-hint', class: 'sr-only', text: 'featured.instructions' }));
+  let touch: { x: number; y: number } | undefined, suppressClickUntil = 0;
+  host.addEventListener('pointerdown', event => { touch = event.pointerType === 'touch' && !(event.target as Element).closest('button,a') ? { x: event.clientX, y: event.clientY } : undefined; });
+  host.addEventListener('pointerup', event => { if (!touch) return; const dx = event.clientX - touch.x, dy = event.clientY - touch.y; touch = undefined; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { suppressClickUntil = performance.now() + 400; host.step((dx < 0 ? 1 : -1) * (document.documentElement.dir === 'rtl' ? -1 : 1)); } });
+  host.addEventListener('pointercancel', () => { touch = undefined; });
+  host.addEventListener('click', event => { if (event.isTrusted && performance.now() < suppressClickUntil) { event.preventDefault(); return; } if (event.target === host) ctx.open(items[selected()]); });
+  host.addEventListener('keydown', event => { if (event.target === host && event.key === 'Enter') { event.preventDefault(); host.click(); } });
+  show(0);
   onCleanup(() => { animation?.cancel(); release?.(); }); return host;
 }

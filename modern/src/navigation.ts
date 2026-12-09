@@ -19,7 +19,7 @@ export class Navigation {
   private scope(): HTMLElement {
     return Array.from(document.querySelectorAll<HTMLElement>('dialog[open]')).pop() || document.querySelector<HTMLElement>('#playback .player:not(.mini)') || (document.body.classList.contains('sidebar-open') ? document.querySelector<HTMLElement>('.sidebar') : null) || document.body;
   }
-  private visible(n: HTMLElement) { const r = n.getBoundingClientRect(); return !n.closest('[hidden],[inert]') && r.width > 2 && r.height > 2 && getComputedStyle(n).visibility !== 'hidden'; }
+  private visible(n: HTMLElement) { const r = n.getBoundingClientRect(); return !n.closest('[hidden],[inert],[data-spatial-skip]') && r.width > 2 && r.height > 2 && getComputedStyle(n).visibility !== 'hidden'; }
   focus(n?: HTMLElement | null) { if (!n) return; n.focus({ preventScroll: true }); n.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' }); }
   private identity(n: HTMLElement) { return n?.dataset.focusId ? 'item:' + n.dataset.focusId : n?.id ? 'id:' + n.id : n?.getAttribute('href') ? 'link:' + n.getAttribute('href') : n?.dataset.control ? 'control:' + n.dataset.control : ''; }
   profile(id: string) {
@@ -38,12 +38,13 @@ export class Navigation {
   select(route: string) { this.enterRoute = route; this.firstRoute = route; }
   selecting(route: string) { return this.firstRoute === route; }
   restore(route: string, intoContent = false) {
+    if (document.querySelector('dialog[open],#playback .player:not(.mini)')) return;
     const firstSelection = this.firstRoute === route, enter = firstSelection || intoContent || this.enterRoute === route;
     if (!enter && window.innerWidth > 600 && document.activeElement?.closest('.sidebar')) return;
     if (enter) this.enterRoute = '';
     const play = document.querySelector<HTMLElement>('main .detail-body .actions .button.primary');
     if (/^#\/(title|channel)\//.test(route) && play) { this.focus(play); return; }
-    const first = () => document.querySelector<HTMLElement>('main .hero .primary,main button,main a,main input,main select');
+    const first = () => document.querySelector<HTMLElement>('main .featured-carousel') || document.querySelector<HTMLElement>('main .hero .primary,main button,main a,main input,main select');
     if (firstSelection) {
       window.scrollTo(0, 0);
       const grid = document.querySelector<Virtual>('main .virtual-grid');
@@ -87,7 +88,17 @@ export class Navigation {
       return;
     }
     const root = this.scope();
+    const carousel = from?.closest<HTMLElement & { step?: (direction: number) => void }>('.featured-carousel');
+    if (carousel && from === carousel) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (direction > 1) carousel.step?.((direction === 3 ? 1 : -1) * (rtl ? -1 : 1));
+      else if (direction === 1) this.focus(carousel.querySelector<HTMLElement>('.hero-body .primary'));
+      else this.focus(document.querySelector<HTMLElement>('.sidebar .nav-link.active'));
+      return;
+    }
+    if (carousel && direction === 0 && from.closest('.hero-body .actions')) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(carousel); return; }
     let candidates = Array.from(root.querySelectorAll<HTMLElement>(SELECTOR)).filter(n => n !== from && this.visible(n));
+    if (carousel) candidates = candidates.filter(n => n !== carousel);
     if (!from || from === document.body || !this.visible(from)) { this.focus(candidates[0]); e.preventDefault(); return; }
     const row = from.closest<Virtual>('[data-list-id]');
     if (row?.jump && from.dataset.index !== undefined) {

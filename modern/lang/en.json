@@ -401,6 +401,7 @@
     "seen.saved": "Marked as seen. Removed from suggestions.",
     "seen.removed": "Seen status removed.",
     "seen.error.type": "Only films and series can be marked as seen.",
-    "seen.error.state": "Choose whether this title has been seen."
+    "seen.error.state": "Choose whether this title has been seen.",
+    "featured.instructions": "Left and right browse titles. Down opens the actions, up opens the menu, and OK opens the details."
   }
 }

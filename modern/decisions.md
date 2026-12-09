@@ -65,3 +65,8 @@
 - Decided by: User
 - Why: The actual TV capture uses a short 933x521 webview and clipped the profile, with a scrollbar in the rail. Height-aware spacing now fits the entire menu. The user also changed the desired confirmation behavior: Enter/OK, Right and pointer selection close the menu and focus the destination's first content item. This supersedes the earlier decision to retain menu focus after Enter. Filters remain remembered, and returning from a detail still restores the selected item.
 - Rests on: Browser measurements at eight viewport sizes and three interface scales; keyboard/pointer/mobile checks for initial selection, reselection, visible remote focus, closed rail width and retained filters/detail position. A delayed worker-query test verifies that readiness follows the latest catalogue result before applying first-item focus.
+
+## 2026-12-09 · Direct banner navigation with bottom dashes
+- Decided by: User
+- Why: The top pagination buttons and visible count occupied too much of the artwork. Only discreet bottom dashes remain. The banner receives focus for direct Left/Right title selection; Down preserves access to media actions, Up returns to the menu and OK opens details. Indicators are not extra remote focus stops; pointer activation and touch swipes remain available. Position and instructions are translated for assistive technology.
+- Rests on: TV/desktop/mobile captures and browser checks for wrapping, action/menu access, OK, reduced motion, RTL direction, touch swipes and indicator activation.

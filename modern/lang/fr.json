@@ -402,6 +402,7 @@
     "seen.saved": "Marqué comme vu. Retiré des suggestions.",
     "seen.removed": "Statut vu retiré.",
     "seen.error.type": "Seuls les films et séries peuvent être marqués comme vus.",
-    "seen.error.state": "Indiquez si ce titre a déjà été vu."
+    "seen.error.state": "Indiquez si ce titre a déjà été vu.",
+    "featured.instructions": "Gauche et droite parcourent les titres. Bas accède aux actions, haut au menu et OK à la fiche."
   }
 }
