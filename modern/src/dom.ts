@@ -21,6 +21,7 @@ export function live(fn: () => string, tag: keyof HTMLElementTagNameMap = 'span'
 export const tr = (id: string, vars?: Record<string, string | number>) => live(() => t(id, vars));
 // Inline SVG paths are application-owned; provider data is always textContent or a DOM attribute.
 const paths: Record<string, string> = {
+  refresh: 'M20 7V3L16 7H20ZM20 7A9 9 0 1 0 21 15',
   thumbup: 'M7 10V21H3V10ZM7 10L11 3C14 3 14 6 13 10H19C21 10 21 12 20 15L19 19Q19 21 17 21H7',
   thumbdown: 'M17 14V3H21V14ZM17 14L13 21C10 21 10 18 11 14H5C3 14 3 12 4 9L5 5Q5 3 7 3H17',
   menu: 'M4 6H20M4 12H20M4 18H20', dots: 'M5 11H5.01M12 11H12.01M19 11H19.01', bell: 'M5 17H19L17 14V9A5 5 0 0 0 7 9V14ZM10 21H14',
@@ -59,11 +60,11 @@ export function modal(title: string, render: (body: HTMLElement, close: () => vo
     const before = document.activeElement as HTMLElement;
     const dialog = el('dialog', { class: 'modal', 'aria-modal': 'true' });
     const close = () => { dialog.close(); dialog.remove(); dispose(); if (before?.isConnected) before.focus({ preventScroll: true }); resolve(); };
-    dialog.append(el('div', { class: 'modal-head' }, el('h2', { text: title }), button('close', close, 'close', 'icon-button')), el('div', { class: 'modal-body' }));
+    dialog.append(el('div', { class: 'modal-head' }, el('h2', { text: title }), button('back', close, 'back', 'button modal-back')), el('div', { class: 'modal-body' }));
     render(dialog.lastElementChild as HTMLElement, close);
     dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
     document.getElementById('overlays')!.append(dialog); dialog.showModal();
-    queueMicrotask(() => (dialog.querySelector('input,select,textarea,.modal-body button,.modal-body a,button') as HTMLElement)?.focus());
+    queueMicrotask(() => (dialog.querySelector('.modal-body input:not(:disabled),.modal-body select:not(:disabled),.modal-body textarea:not(:disabled),.modal-body button:not(:disabled),.modal-body a,.modal-body summary') as HTMLElement || dialog.querySelector<HTMLElement>('.modal-back'))?.focus());
   }));
 }
 export function confirm(id = 'confirm.delete'): Promise<boolean> { return new Promise(resolve => { let answered = false; void modal(id, (body, close) => { body.append(el('div', { class: 'actions' }, button('cancel', () => { answered = true; resolve(false); close(); }), button('confirm', () => { answered = true; resolve(true); close(); }, undefined, 'primary'))); }).then(() => { if (!answered) resolve(false); }); }); }

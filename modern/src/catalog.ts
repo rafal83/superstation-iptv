@@ -2,7 +2,7 @@ import { api, LRU } from './api';
 import { locale } from './i18n';
 import type { Item, RecordData } from './types';
 export class Catalog {
-  private worker = new Worker('/modern/assets/catalog-worker.js');
+  private worker = new Worker('/modern/assets/catalog-worker.js?v=' + encodeURIComponent(document.querySelector<HTMLMetaElement>('meta[name=modern-version]')?.content || ''));
   private seq = 0;
   private requests = new Map<number, { resolve: (v: any) => void; reject: (v: any) => void }>();
   private listeners = new Set<() => void>();

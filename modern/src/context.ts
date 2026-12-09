@@ -7,5 +7,6 @@ export interface Context {
   catalog: Catalog; player: Player; personal: PersonalState; signal: AbortSignal;
   mount: (fn: () => void) => void;
   go: (path: string) => void; refresh: () => void; reloadMe: () => Promise<void>;
+  reloadApp: () => Promise<void>;
   open: (item: Item) => void; selectProfile: () => void;
 }

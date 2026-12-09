@@ -18,17 +18,17 @@ function youtubeAPI() {
   });
   return youtube;
 }
-// Only the featured title gets a player. It is muted, delayed, and paused outside its visible scene.
+// Only the featured title gets a player; sound is requested unless the viewer muted it.
 export function heroPreview(ctx: Context, hero: HTMLElement, featured: Item) {
   if (ctx.settings.off?.trailers) return;
-  const [playing, setPlaying] = createSignal(false), [muted, setMuted] = createSignal(true);
+  const [playing, setPlaying] = createSignal(false), [muted, setMuted] = createSignal(!!ctx.personal.read().prefs.muted);
   let player: any, id = '', wanted = false, manual = false, visible = true, stopped = false, busy = false, version = 0;
   let ready = false, userPaused = false, autoTimer: ReturnType<typeof setTimeout>, loadTimer: ReturnType<typeof setTimeout>;
   const layer = el('div', { class: 'hero-preview', 'aria-hidden': 'true' });
   const toggle = button('hero.preview.play', () => { manual = true; userPaused = wanted; wanted = !wanted; sync(); }, undefined, 'icon-button');
   const sound = button('hero.preview.unmute', () => { setMuted(!muted()); if (muted()) player?.mute(); else player?.unMute(); }, 'volume', 'icon-button');
   const controls = el('div', { class: 'hero-preview-controls', hidden: true }, toggle, sound);
-  hero.prepend(layer); hero.append(controls);
+  hero.prepend(layer); (hero.querySelector('.detail-header') || hero).append(controls);
   const blocked = () => document.hidden || !visible || !!document.querySelector('#playback .player,dialog[open]') || document.body.classList.contains('sidebar-open');
   const automatic = () => { const prefs = ctx.personal.read().prefs || {}; return !prefs.reduceMotion && !prefs.dataSaver && !window.matchMedia('(prefers-reduced-motion: reduce)').matches; };
   const destroy = () => { version++; clearTimeout(loadTimer); ready = false; busy = false; player?.destroy(); player = undefined; layer.replaceChildren(); setPlaying(false); hero.classList.remove('preview-playing'); };
@@ -37,20 +37,20 @@ export function heroPreview(ctx: Context, hero: HTMLElement, featured: Item) {
     if (busy || player || !id || stopped) return; busy = true; const ticket = ++version;
     try {
       const YT = await youtubeAPI(); if (stopped || ticket !== version || blocked() || !wanted) { busy = false; return; }
-      const frame = el('iframe', { ...youtubeEmbed(id, location.origin, locale(), true), class: 'hero-preview-frame', title: t('hero.preview.title'), tabindex: '-1', 'aria-hidden': 'true' });
+      const frame = el('iframe', { ...youtubeEmbed(id, location.origin, locale(), true, muted()), class: 'hero-preview-frame', title: t('hero.preview.title'), tabindex: '-1', 'aria-hidden': 'true' });
       layer.append(frame);
       player = new YT.Player(frame, { events: {
-        onReady: () => { if (stopped || ticket !== version) return; busy = false; ready = true; player.mute(); setMuted(true); sync(); },
+        onReady: () => { if (stopped || ticket !== version) return; busy = false; ready = true; sync(); },
         onStateChange: (event: any) => { if (stopped || ticket !== version) return; const active = event.data === 1 && wanted && !blocked(); setPlaying(active); hero.classList.toggle('preview-playing', active); if (active) clearTimeout(loadTimer); if (event.data === 0) { wanted = false; userPaused = true; sync(); } },
-        onAutoplayBlocked: () => { if (!stopped && ticket === version) failure(); }, onError: () => { if (!stopped && ticket === version) failure(); },
+        onAutoplayBlocked: () => { if (stopped || ticket !== version) return; if (!muted()) { setMuted(true); player.mute(); player.playVideo(); } else failure(); }, onError: () => { if (!stopped && ticket === version) failure(); },
       } });
       loadTimer = setTimeout(() => { if (!playing()) failure(); }, 15000);
     } catch { if (ticket === version) failure(); }
   }
   function sync() {
     if (stopped) return;
-    if (!wanted || blocked()) { if (ready) { player.pauseVideo(); if (blocked()) { player.mute(); setMuted(true); } } setPlaying(false); hero.classList.remove('preview-playing'); return; }
-    if (ready) player.playVideo(); else void start();
+    if (!wanted || blocked()) { if (ready) { player.pauseVideo(); if (blocked()) player.mute(); } setPlaying(false); hero.classList.remove('preview-playing'); return; }
+    if (ready) { if (muted()) player.mute(); else player.unMute(); player.playVideo(); } else void start();
   }
   function schedule() { clearTimeout(autoTimer); if (id && automatic() && !userPaused) autoTimer = setTimeout(() => { if (!manual && !blocked()) { wanted = true; sync(); } }, 2200); }
   async function find() {
@@ -60,7 +60,7 @@ export function heroPreview(ctx: Context, hero: HTMLElement, featured: Item) {
   }
   const observer = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(entries => { visible = entries[0].isIntersecting && entries[0].intersectionRatio >= .35; if (visible && !manual && !userPaused) schedule(); sync(); }, { threshold: .35 }) : undefined;
   observer?.observe(hero);
-  const visibility = () => { if (document.hidden && ready) { player.mute(); setMuted(true); } if (!document.hidden && !manual && !userPaused) schedule(); sync(); };
+  const visibility = () => { if (document.hidden && ready) player.mute(); if (!document.hidden && !manual && !userPaused) schedule(); sync(); };
   document.addEventListener('visibilitychange', visibility);
   const overlays = new MutationObserver(sync); for (const host of ['playback', 'overlays']) { const node = document.getElementById(host); if (node) overlays.observe(node, { childList: true }); } overlays.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   const media = window.matchMedia('(prefers-reduced-motion: reduce)'), changeMotion = () => { if (!manual) { if (!automatic()) { wanted = false; sync(); } else schedule(); } };

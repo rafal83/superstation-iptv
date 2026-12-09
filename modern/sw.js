@@ -6,7 +6,7 @@ const NAME = PREFIX + VERSION;
 const SHELL = ['/modern', '/modern/assets/app.js', '/modern/assets/style.css', '/modern/assets/catalog-worker.js', '/modern/languages.json'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(NAME).then(cache => Promise.all(SHELL.map(async path => {
-    try { const response = await fetch(path, { credentials: 'same-origin' }); if (response.ok && !response.redirected) await cache.put(path, response); } catch {}
+    try { const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store' }); if (response.ok && !response.redirected) await cache.put(path, response); } catch {}
   }))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
@@ -15,14 +15,14 @@ self.addEventListener('activate', event => {
 self.addEventListener('message', event => {
   if (event.data?.type !== 'language' || !/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/.test(event.data.code || '')) return;
   const path = `/modern/lang/${event.data.code}.json`;
-  event.waitUntil(fetch(path, { credentials: 'same-origin' }).then(async response => { if (response.ok) { const cache = await caches.open(NAME); await cache.put(path, response); } }).catch(() => {}));
+  event.waitUntil(fetch(path, { credentials: 'same-origin', cache: 'no-store' }).then(async response => { if (response.ok) { const cache = await caches.open(NAME); await cache.put(path, response); } }).catch(() => {}));
 });
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin || event.request.method !== 'GET') return;
   const path = url.pathname;
   if (!SHELL.includes(path) && !/^\/modern\/(?:lang|errors)\/[a-z0-9-]+\.json$/.test(path)) return;
-  event.respondWith(fetch(event.request).then(async response => {
+  event.respondWith(fetch(new Request(event.request, { cache: 'no-store' })).then(async response => {
     if (response.ok && !response.redirected) { const cache = await caches.open(NAME); await cache.put(path, response.clone()); }
     return response;
   }).catch(async () => { const response = await caches.match(path); return response || new Response('', { status: 503 }); }));

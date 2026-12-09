@@ -80,3 +80,18 @@
 - Decided by: User
 - Why: Focus-within kept the overlay visible indefinitely. Inactivity now moves focus to the player and makes controls inert; the next remote command restores the previous control without accidentally activating it. Finite media expose symmetric ten-second skips and a thumb-based timeline focus; live channels remain unseekable.
 - Rests on: Controlled-media browser checks for auto-hide, wake without activation, pause/dialog behavior, remote timeline steps, physical media-key events, live promotion and detail focus restoration; unit checks for invalid seeks, media bounds and server segment offsets.
+
+## 2026-12-09 · Automatic and explicit application refresh
+- Decided by: User
+- Why: An already open application did not reload when a new Docker build reused version 3.0.4. A content identity now covers every shell asset and dictionary, and periodic/foreground checks defer refresh until safe. Profile device settings can force the same-version refresh. A fresh shell is prepared before old Modern shell caches are retired; session, downloads, Legacy caches and route context remain.
+- Rests on: Build-identity and deferred-update unit tests; real service-worker browser checks through a local version-switching proxy with year-long HTTP asset caching, automatic/manual refresh, preserved offline/Legacy caches, blocked playback/forms, same-build refresh and offline failure.
+
+## 2026-12-09 · Aligned media headers, audible defaults and a rebuilt guide
+- Decided by: User
+- Why: Back and trailer controls belong to the same header row. Sound is requested by default on home/details/main playback with a browser-policy muted fallback. Live tiles share film column widths. The guide replaces variable-width flex blocks with an exact time axis, profile-persisted search/category/favourite filters, channel paging, missing-guide states and shift-aware programme placement.
+- Rests on: Browser measurements of header centers and tile widths, audible-preview/fallback checks, guide filters/paging/reload/empty cases at TV/desktop/mobile sizes and time-clipping/time-shift unit tests. This supersedes previous muted-by-default preview behavior.
+
+## 2026-12-09 · Direct seeking, dependable Back and returning from mini playback
+- Decided by: User
+- Why: Left/Right on the picture should seek immediately; navigation inside the toolbar must stay in that row. Focus restoration created an orphan idle timer, which hid controls during navigation; the player now keeps one timer. Unsupported controls are hidden/disabled and the toolbar stays on one line. The installed Android wrapper required the Legacy Back handshake marker, so Modern implements that small contract without Legacy modules. Dialogs use Back without crosses; mini playback can return by button, header shortcut or Back without reconnecting.
+- Rests on: Native-wrapper-style event injection in browser tests, direct/hidden seeking, sustained toolbar navigation, one-row alignment, capability states, modal cancellation without route changes, mini-return stream reuse, accessible search Clear, orphan-timer regression and text-edit/remote-Back unit tests. This supersedes consuming hidden Left/Right solely to wake controls.

@@ -4608,7 +4608,7 @@ async function handle(req, res) {
     if (resource) {
       if (pathname === '/modern/sw.js') res.setHeader('Service-Worker-Allowed', '/modern');
       if (resource.file) return serveFile(req, res, resource.file, { type: resource.type, cache: 'no-cache' });
-      return sendText(res, 200, resource.body, resource.type, { 'Cache-Control': 'no-cache' });
+      return sendText(res, 200, resource.body, resource.type, { 'Cache-Control': resource.cache || 'no-cache' });
     }
     if (pathname === '/modern' || pathname === '/legacy' || pathname === '/') {
       const selected = pathname === '/modern' ? 'modern' : pathname === '/legacy' ? 'legacy' : frontend(req, !!accounts.d.site.setup);

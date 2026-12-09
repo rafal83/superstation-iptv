@@ -10,12 +10,18 @@ import { downloads } from './extras';
 import { PersonalState } from './personal-state';
 import { excludedKeys } from '../shared/seen';
 import { capturePoster, cancelMotion, presentView } from './motion';
+import { watchAppUpdates } from './updates';
 import type { Context } from './context';
 import type { Item, Profile, RecordData } from './types';
 const app = document.getElementById('app')!;
 let ctx: Context, routeDispose: (() => void) | undefined, shellDispose: (() => void) | undefined, authDispose: (() => void) | undefined;
 let currentRoute = '', routeAbort: AbortController | undefined, eventSource: EventSource | undefined, main: HTMLElement;
+let miniReturn: HTMLButtonElement | undefined;
 const nav = new Navigation(() => { if (history.length > 1 && currentRoute !== '#/home') history.back(); else if (currentRoute !== '#/home') go('home'); else exitTV(); });
+const reloadApp = watchAppUpdates(() => nav.save(currentRoute));
+// The installed Android wrapper dispatches Back only when this handshake exists.
+// This marker implements that contract without loading any Legacy application code.
+if ((window as any).TvApp) { const bridge = (window as any).V ||= {}; bridge.router ||= { modern: true }; }
 function exitTV() { const w = window as any; if (w.TvApp?.exit) w.TvApp.exit(); else if (w.tizen?.application) w.tizen.application.getCurrentApplication().exit(); else if (w.PalmSystem?.platformBack) w.PalmSystem.platformBack(); }
 function go(path: string) { const hash = '#/' + path; if (location.hash === hash) render(); else location.hash = hash; }
 function chooseMenu(path: string) { nav.select('#/' + path); toggleDrawer(false, false); document.body.classList.add('sidebar-dismissed'); go(path); }
@@ -74,7 +80,8 @@ function shell() {
     main = el('main', { class: 'view', id: 'main', tabindex: -1 });
     const menuButton = el('button', { type: 'button', id: 'menu-toggle', class: 'menu-toggle icon-button', label: 'navigation', 'aria-controls': 'main-navigation', 'aria-expanded': 'false', onclick: () => toggleDrawer(!document.body.classList.contains('sidebar-open')) }, icon('menu'));
     side.id = 'main-navigation';
-    const header = el('header', { class: 'topline' }, menuButton, el('a', { class: 'wordmark', href: '#/home', content: ctx.settings.brand?.name || 'Superstation' }), el('div', { class: 'topline-actions' }, el('a', { href: '#/alerts', class: 'icon-button', label: 'alerts' }, icon('bell')), el('a', { href: '#/settings?section=profile', class: 'header-profile', label: 'profile' }, el('span', { class: 'avatar', content: ctx.me.name.slice(0, 1) }))));
+    miniReturn = button('player.return', () => ctx.player.expand(), 'full', 'icon-button'); miniReturn.hidden = !ctx.player.layer?.classList.contains('mini');
+    const header = el('header', { class: 'topline' }, menuButton, el('a', { class: 'wordmark', href: '#/home', content: ctx.settings.brand?.name || 'Superstation' }), el('div', { class: 'topline-actions' }, miniReturn, el('a', { href: '#/alerts', class: 'icon-button', label: 'alerts' }, icon('bell')), el('a', { href: '#/settings?section=profile', class: 'header-profile', label: 'profile' }, el('span', { class: 'avatar', content: ctx.me.name.slice(0, 1) }))));
     const dock = el('nav', { class: 'mobile-nav', id: 'mobile-nav', label: 'navigation' });
     for (const [path, label, symbol] of [['home', 'home', 'home'], ['live', 'liveTV', 'live'], ['search', 'search', 'search'], ['more', 'more', 'dots'], ['settings?section=profile', 'profile', 'user']]) { const a = link(label, '#/' + path, symbol, 'dock-link'); a.dataset.page = path.split('?')[0]; a.dataset.focusId = 'dock-' + path; dock.append(a); }
     const backdrop = el('button', { type: 'button', id: 'nav-backdrop', class: 'nav-backdrop', label: 'navigation.close', tabindex: -1, onclick: () => toggleDrawer(false) });
@@ -92,8 +99,9 @@ async function enter() {
   const personal = new PersonalState(state.data, follow);
   nav.profile(state.profile.id);
   const catalog = new Catalog();
-  ctx = { boot, me: state.profile, get data() { return personal.read(); }, set data(data) { personal.replace(data); }, personal, settings: state.settings, catalog, signal: new AbortController().signal, mount: fn => fn(), go, refresh: render, reloadMe, open, selectProfile: () => { void profiles(); }, player: undefined as any };
-  ctx.player = new Player(() => ctx.data.prefs || {}, () => ctx.data.progress || {});
+  ctx = { boot, me: state.profile, get data() { return personal.read(); }, set data(data) { personal.replace(data); }, personal, settings: state.settings, catalog, signal: new AbortController().signal, mount: fn => fn(), go, refresh: render, reloadMe, reloadApp, open, selectProfile: () => { void profiles(); }, player: undefined as any };
+  ctx.player = new Player(() => ctx.data.prefs || {}, () => ctx.data.progress || {}, undefined, () => ctx.settings);
+  ctx.player.onMini = mini => { if (miniReturn) miniReturn.hidden = !mini; if (mini) nav.restore(currentRoute); };
   ctx.player.onProgress = (k, value) => personal.progress(k, value);
   ctx.player.onStop = () => { nav.restore(currentRoute); };
   ctx.player.onPresence = playing => { if (ctx.player.conn) void api('/api/presence', { conn: ctx.player.conn, playing }).catch(() => {}); };
@@ -148,7 +156,7 @@ function auth(setup: boolean, brand: string) {
 }
 window.addEventListener('hashchange', () => { toggleDrawer(false, false); if (ctx?.me && main?.isConnected) render(); });
 window.addEventListener('pagehide', () => { if (ctx) nav.save(currentRoute); eventSource?.close(); void ctx?.player?.stop(); });
-void (async () => { await initI18n(); if ('serviceWorker' in navigator && window.isSecureContext) { void navigator.serviceWorker.register('/modern/sw.js', { scope: '/modern' }).then(() => navigator.serviceWorker.ready).then(registration => { const send = () => registration.active?.postMessage({ type: 'language', code: locale() }); send(); onLanguage(send); }).catch(() => {}); } const info = await api('/api/modern/bootstrap'); if (!info.signedIn) auth(info.setup, info.brand); else { const boot = await api('/api/boot'); if (boot.current) await enter(); else await profiles(); } })().catch(error => { createRoot(() => {
+void (async () => { await initI18n(); if ('serviceWorker' in navigator && window.isSecureContext) { void navigator.serviceWorker.register('/modern/sw.js', { scope: '/modern', updateViaCache: 'none' }).then(() => navigator.serviceWorker.ready).then(registration => { const send = () => registration.active?.postMessage({ type: 'language', code: locale() }); send(); onLanguage(send); }).catch(() => {}); } const info = await api('/api/modern/bootstrap'); if (!info.signedIn) auth(info.setup, info.brand); else { const boot = await api('/api/boot'); if (boot.current) await enter(); else await profiles(); } })().catch(error => { createRoot(() => {
   const owner = getOwner(), view = el('main', { class: 'view' });
   app.replaceChildren(view); app.removeAttribute('aria-busy');
   const offline = { mount: (fn: () => void) => runWithOwner(owner, fn), refresh: () => { void downloads(offline, view).catch(notifyError); } };

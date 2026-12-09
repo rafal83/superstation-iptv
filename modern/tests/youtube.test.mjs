@@ -14,10 +14,11 @@ test('both trailer players identify the real site and override no-referrer to av
   }
 });
 
-test('background trailers stay muted and controllable; modal trailers allow normal fullscreen playback', () => {
+test('background trailers request sound and remain controllable, with an explicit muted fallback', () => {
   const preview = youtubeEmbed('wCqP4d0tXb0', 'https://flix.example', 'en', true), url = new URL(preview.src);
   assert.equal(url.searchParams.get('enablejsapi'), '1');
-  assert.equal(url.searchParams.get('mute'), '1');
+  assert.equal(url.searchParams.get('mute'), '0');
+  assert.equal(new URL(youtubeEmbed('wCqP4d0tXb0', 'https://flix.example', 'en', true, true).src).searchParams.get('mute'), '1');
   assert.equal(url.searchParams.get('controls'), '0');
   const modal = youtubeEmbed('wCqP4d0tXb0', 'https://flix.example', 'en');
   assert.equal(new URL(modal.src).searchParams.has('controls'), false);

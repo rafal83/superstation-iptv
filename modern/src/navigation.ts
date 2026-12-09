@@ -1,4 +1,5 @@
 import { LRU } from './api';
+import { isBackKey } from './remote-back';
 const SELECTOR = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"],summary';
 type Virtual = HTMLElement & { jump?: (index: number) => void; cancelFocus?: () => void; columns?: number; total?: number };
 type Position = { id: string; scope: 'main' | 'body'; index?: number; list?: string; y: number; rows: [string, number][] };
@@ -63,21 +64,43 @@ export class Navigation {
   private key(e: KeyboardEvent) {
     const code = e.keyCode, name = e.key;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(name) && !document.body.classList.contains('remote-navigation')) document.body.classList.add('remote-navigation');
-    if (['BrowserBack', 'GoBack'].includes(name) || [10009, 461].includes(code) || name === 'Escape') {
+    if (isBackKey(e)) {
       const dialog = document.querySelector<HTMLDialogElement>('dialog[open]:last-of-type');
       if (dialog) { e.preventDefault(); e.stopImmediatePropagation(); dialog.dispatchEvent(new Event('cancel', { cancelable: true })); return; }
+      const mini = document.querySelector<HTMLElement>('#playback .player.mini');
+      if (mini) { e.preventDefault(); e.stopImmediatePropagation(); mini.dispatchEvent(new Event('player-expand')); return; }
       if (document.querySelector('#playback .player:not(.mini)')) return;
       if (document.body.classList.contains('sidebar-open')) { e.preventDefault(); e.stopImmediatePropagation(); document.getElementById('nav-backdrop')?.click(); return; }
       e.preventDefault(); e.stopImmediatePropagation(); this.back(); return;
     }
     const direction = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(name);
     const player = !document.querySelector('dialog[open]') && document.querySelector<HTMLElement>('#playback .player:not(.mini)');
-    if (player && (direction >= 0 || name === 'Enter') && (!player.classList.contains('controls-visible') || document.activeElement === player)) { e.preventDefault(); e.stopImmediatePropagation(); player.dispatchEvent(new Event('player-wake')); return; }
+    if (player && (direction >= 0 || name === 'Enter')) {
+      const direct = !player.classList.contains('controls-visible') || document.activeElement === player;
+      player.dispatchEvent(new Event('player-activity'));
+      if (direct) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (direction > 1 && player.dataset.seekable === 'true') { if (!e.repeat || performance.now() - this.lastPress >= 120) { this.lastPress = performance.now(); player.dispatchEvent(new CustomEvent('player-seek', { detail: direction === 3 ? 10 : -10 })); } }
+        else player.dispatchEvent(new CustomEvent('player-wake', { detail: direction === 0 ? 'timeline' : 'controls' }));
+        return;
+      }
+    }
     if (direction < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
     const from = document.activeElement as HTMLElement;
+    const playerButtons = from?.closest('.player-buttons');
+    if (player && playerButtons && direction === 0) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(player.querySelector<HTMLElement>('.seek:not([hidden])') || player.querySelector<HTMLElement>('.player-top button')); return; }
+    if (player && from?.matches('.seek') && direction < 2) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(direction === 1 ? player.querySelector<HTMLElement>('[data-control=playPause]') : player); return; }
     if (from?.matches('textarea')) { const input = from as HTMLTextAreaElement; if (direction > 1 || (direction === 0 && input.value.lastIndexOf('\n', input.selectionStart - 1) >= 0) || (direction === 1 && input.value.indexOf('\n', input.selectionEnd) >= 0)) return; }
     if (from?.matches('input[type="range"]') && direction > 1) return;
-    if (from?.matches('input') && direction > 1) return;
+    if (from?.matches('input') && direction > 1) {
+      const input = from as HTMLInputElement, towardsEnd = direction === (document.documentElement.dir === 'rtl' ? 2 : 3);
+      const filters = from.closest('.catalog-filters,.guide-filters');
+      if (filters && from.closest('.search-field') && input.selectionStart === input.selectionEnd && (towardsEnd ? input.selectionEnd === input.value.length : input.selectionStart === 0)) {
+        const controls = Array.from(filters.querySelectorAll<HTMLElement>(SELECTOR)).filter(node => this.visible(node)), index = controls.indexOf(from), target = controls[index + (towardsEnd ? 1 : -1)];
+        if (target || !towardsEnd) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(target || this.menuTarget()); }
+      }
+      return;
+    }
     if (from?.matches('[data-scroll-region]') && direction < 2) { const delta = direction === 0 ? -100 : 100, next = Math.max(0, Math.min(from.scrollHeight - from.clientHeight, from.scrollTop + delta)); if (Math.abs(next - from.scrollTop) > 1) { e.preventDefault(); e.stopImmediatePropagation(); from.scrollTop = next; return; } }
     if (from?.matches('[data-scroll-region]') && direction > 1) { const previous = from.scrollLeft; from.scrollLeft += direction === 2 ? -100 : 100; if (Math.abs(previous - from.scrollLeft) > 1) { e.preventDefault(); e.stopImmediatePropagation(); return; } }
     if (e.repeat && performance.now() - this.lastPress < 80) { e.preventDefault(); return; }
@@ -121,6 +144,7 @@ export class Navigation {
     }
     if (carousel && direction === 0 && from.closest('.hero-body .actions')) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(carousel); return; }
     let candidates = Array.from(root.querySelectorAll<HTMLElement>(SELECTOR)).filter(n => n !== from && this.visible(n));
+    if (playerButtons && direction > 1) candidates = candidates.filter(node => node.closest('.player-buttons') === playerButtons);
     // The rail is reached only at the horizontal edge, never as a nearby Up/Down target.
     if (root === document.body) candidates = candidates.filter(n => !n.closest('.sidebar'));
     if (inContent && from.closest('.admin-content')) candidates = candidates.filter(n => !n.closest('.admin-nav'));

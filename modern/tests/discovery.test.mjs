@@ -20,3 +20,12 @@ test('one shared exclusion policy covers manual seen, completed playback and rej
   assert.deepEqual(policy.excludedKeys(data), ['disliked', 'episode', 'finished', 'hidden', 'series']);
   assert.equal(policy.isSeen(data, { k: 'unfinished-show' }), false); assert.equal(policy.isSeen(data, { k: 'undone' }), false);
 });
+
+test('live category choices never include film-only groups, including after the full catalogue has loaded', async () => {
+  const answers = [], items = [{ k: 'live', n: 'Channel', t: 'live', g: 'France HD' }, { k: 'movie', n: 'Film', t: 'movie', g: 'Cinema only' }];
+  const self = { postMessage: value => answers.push(JSON.parse(JSON.stringify(value))) };
+  const context = vm.createContext({ self, fetch: async () => ({ ok: true, headers: { get: () => 'fixture' }, json: async () => ({ items, pages: 1, total: items.length }) }) });
+  vm.runInContext(bundle.outputFiles[0].text, context); await self.onmessage({ data: { id: 1, action: 'load' } });
+  await self.onmessage({ data: { id: 2, action: 'query', options: { type: 'live' } } }); assert.deepEqual(answers.at(-1).data.groups, ['France HD']);
+  await self.onmessage({ data: { id: 3, action: 'query', options: { type: 'movie' } } }); assert.deepEqual(answers.at(-1).data.groups, ['Cinema only']);
+});

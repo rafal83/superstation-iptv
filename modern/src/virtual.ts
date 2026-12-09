@@ -37,7 +37,7 @@ export function virtualList(options: ListOptions) {
   const stopSlide = () => { cancelAnimationFrame(slide); slide = 0; host.classList.remove('is-paging'); };
   const rtl = () => document.documentElement.dir === 'rtl';
   function measure() {
-    const styles = getComputedStyle(host), desiredWidth = parseFloat(styles.getPropertyValue(options.channel ? '--channel-width' : '--poster-width')) || (options.channel ? 250 : 190);
+    const styles = getComputedStyle(host), desiredWidth = parseFloat(styles.getPropertyValue('--poster-width')) || 190;
     columns = horizontal ? 1 : Math.max(2, Math.floor(host.clientWidth / desiredWidth));
     host.columns = columns;
     cellWidth = horizontal ? desiredWidth : host.clientWidth / columns;

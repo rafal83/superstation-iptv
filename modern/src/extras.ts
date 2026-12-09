@@ -11,7 +11,7 @@ export function multiview(ctx: Context, view: HTMLElement) {
   const presence = () => { void api('/api/presence', { conn: ctx.player.conn, playing: null, multi: players.filter(p => p.item).map(p => ({ k: p.item!.k, n: p.item!.n })) }).catch(() => {}); };
   const add = () => {
     const tile = el('section', { class: 'multiview-tile' }), actions = el('div', { class: 'tile-actions' }), host = el('div', { class: 'tile-host' });
-    const player = new Player(() => ctx.data.prefs, () => ctx.data.progress, host); players.push(player); player.conn = ctx.player.conn; player.onPresence = presence;
+    const player = new Player(() => ctx.data.prefs, () => ctx.data.progress, host, () => ctx.settings); players.push(player); player.conn = ctx.player.conn; player.onPresence = presence;
     actions.append(button('multiview.choose', () => channelPicker(ctx, async item => { await player.play(item); if (player.video) player.video.muted = players.indexOf(player) > 0; presence(); }), 'live'), button('multiview.audio', () => { for (const other of players) if (other.video) other.video.muted = other !== player; }, 'volume'));
     tile.append(actions, host); grid.append(tile);
   };

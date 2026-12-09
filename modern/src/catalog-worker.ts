@@ -1,6 +1,6 @@
 import type { Item } from './types';
 const worker = self as unknown as { postMessage: (data: unknown) => void; onmessage: ((e: MessageEvent) => void) | null };
-let items: Item[] = [], index = new Map<string, Item>(), groups: string[] = [], epoch = 0;
+let items: Item[] = [], index = new Map<string, Item>(), epoch = 0;
 const norm = (s: string) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
 const answers = new Map<string, Item[]>();
 async function load(id: number) {
@@ -16,7 +16,6 @@ async function load(id: number) {
     if (!res.ok) throw new Error(String(res.status)); add(await res.json()); answers.clear();
     worker.postMessage({ event: 'progress', data: { count: items.length, total: data.total, done: page === data.pages - 1 } });
   }
-  groups = [...new Set(items.map(i => i.g || '').filter(Boolean))].sort();
 }
 worker.onmessage = async e => {
   const { id, action, options: q = {} } = e.data;
@@ -33,7 +32,7 @@ worker.onmessage = async e => {
         else result.sort((a, b) => (b.ad || 0) - (a.ad || 0));
         answers.set(token, result); while (answers.size > 12) answers.delete(answers.keys().next().value!);
       }
-      worker.postMessage({ id, data: { total: result.length, items: result.slice(q.offset || 0, (q.offset || 0) + (q.limit || 60)), groups: groups.length ? groups : [...new Set(items.filter(i => !q.type || q.type.split(',').includes(i.t)).map(i => i.g || '').filter(Boolean))].sort() } });
+      worker.postMessage({ id, data: { total: result.length, items: result.slice(q.offset || 0, (q.offset || 0) + (q.limit || 60)), groups: [...new Set(items.filter(i => !q.type || q.type.split(',').includes(i.t)).map(i => i.g || '').filter(Boolean))].sort() } });
     }
   } catch (error) { worker.postMessage({ id, error: (error as Error).message }); }
 };

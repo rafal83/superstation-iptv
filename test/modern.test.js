@@ -50,6 +50,24 @@ test('all Modern languages have all Modern IDs and matching interpolation names'
   }
 });
 
+test('Modern build identity covers styles, workers, shell and dictionaries independently of the package version', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modern-version-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const p of ['web/lang', 'modern/lang', 'modern/dist']) fs.mkdirSync(path.join(dir, p), { recursive: true });
+  const write = (p, value) => fs.writeFileSync(path.join(dir, p), value);
+  write('modern/lang/en.json', JSON.stringify({ name: 'English', text: { home: 'Home' } }));
+  write('web/lang/fr.json', JSON.stringify({ name: 'Français', text: { Home: 'Accueil' } }));
+  write('modern/sw.js', "const VERSION = '__VERSION__';");
+  for (const name of ['app.js', 'style.css', 'catalog-worker.js']) write('modern/dist/' + name, name);
+  write('modern/dist/index.html', '<meta name="modern-version" content="__V__"><script src="app.js?v=__V__"></script>');
+  const modern = new Modern(dir), original = modern.version(); assert.match(original, /^[a-f0-9]{16}$/); assert.equal(modern.version(), original);
+  for (const file of ['modern/dist/style.css', 'modern/dist/catalog-worker.js', 'modern/dist/index.html', 'modern/sw.js', 'modern/lang/en.json', 'web/lang/fr.json']) {
+    const previous = modern.version(); fs.appendFileSync(path.join(dir, file), ' '); assert.notEqual(modern.version(), previous, file);
+  }
+  const current = modern.version(), response = modern.resource('/modern/version.json'); assert.equal(JSON.parse(response.body).version, current); assert.equal(response.cache, 'no-store');
+  assert.match(modern.resource('/modern/sw.js').body, new RegExp(current)); assert.match(modern.html({ headers: {} }, 'Brand'), new RegExp(current));
+  const future = new Date(Date.now() + 5000); fs.utimesSync(path.join(dir, 'modern/dist/app.js'), future, future); assert.equal(modern.version(), current, 'timestamps alone do not change the content identity');
+});
+
 test('localized TMDB metadata is request-scoped and keeps the content name, filters and parental rating', async () => {
   const calls = [], original = { tmdb: 42, plot: 'Household plot', c: 'R', lg: ['ja'] };
   const tmdb = { enabled: () => true, map: { data: { m: { k: { id: 42, type: 'movie' } } } }, meta: { data: { m: { k: original } } }, get: async (route, params) => { calls.push([route, params]); return { id: 42, title: 'Titre', overview: 'Résumé', genres: [{ name: 'Drame' }] }; } };

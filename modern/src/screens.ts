@@ -13,6 +13,7 @@ import { excludedKeys, isSeen } from '../shared/seen';
 import { isLive, programmeFeed, programmeInfo } from './programmes';
 import { featuredCarousel } from './featured-carousel';
 import { heroPreview } from './hero-preview';
+import { guideScreen } from './guide';
 import { youtubeEmbed } from './youtube';
 import { readBrowseState, writeBrowseState } from './browse-state';
 export function heading(id: string, extra?: HTMLElement) { return el('header', { class: 'page-heading' }, el('div', {}, el('h1', { text: id })), extra); }
@@ -49,7 +50,9 @@ export function browse(ctx: Context, view: HTMLElement, kind: string, params: UR
   const saved = readBrowseState(ctx.me.id, kind);
   const type = ({ movies: 'movie', series: 'show', live: 'live', radio: 'radio' } as Record<string, string>)[kind];
   const search = el('input', { class: 'input search-input', type: 'search', label: 'search', placeholder: 'search.placeholder', value: params.has('q') ? params.get('q') || '' : saved.search, autocomplete: 'off' });
-  const tools = el('div', { class: 'filters catalog-filters' }, search), host = el('div'); view.append(heading(kind), tools, host);
+  const clearSearch = button('search.clear', () => { search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true })); search.focus(); }, 'close', 'icon-button search-clear'); clearSearch.hidden = !search.value;
+  search.addEventListener('input', () => { clearSearch.hidden = !search.value; });
+  const tools = el('div', { class: 'filters catalog-filters' }, el('div', { class: 'search-field' }, search, clearSearch)), host = el('div'); view.append(heading(kind), tools, host);
   let group = saved.group, sort = saved.sort, ticket = 0, timeout: ReturnType<typeof setTimeout>, disposeList: (() => void) | undefined;
   let latestLoad: Promise<void> | undefined;
   const groups = select('category', [{ value: '', label: 'allCategories' }], '', value => { group = value; return load(); }); tools.append(groups);
@@ -80,7 +83,7 @@ export async function title(ctx: Context, view: HTMLElement, id: string) {
   ctx.mount(() => {
     view.replaceChildren(); const titleText = el('h1', { content: item.localizedTitle || item.n }), plot = el('p', { class: 'detail-plot', content: item.plot || '' });
     const art = el('div', { class: 'detail-art' }); const artwork = image(item.bd || item.i || '', 1280); if (artwork) art.style.backgroundImage = `url(${JSON.stringify(artwork)})`;
-    const detail = el('section', { class: 'detail' }, art, el('div', { class: 'detail-shade' }), el('div', { class: 'detail-body' }, button('back', () => history.back(), 'back', 'glass'), titleText,
+    const detail = el('section', { class: 'detail' }, art, el('div', { class: 'detail-shade' }), el('header', { class: 'detail-header' }, button('back', () => history.back(), 'back', 'glass')), el('div', { class: 'detail-body' }, titleText,
       mediaFacts(item), item.gn?.length ? el('span', { class: 'detail-genres', content: item.gn.join(' · ') }) : null, plot));
     view.append(detail);
     const first = item.t === 'show' ? item.episodes?.find(e => !ctx.data.progress?.[e.k]?.w) || item.episodes?.[0] : item;
@@ -118,26 +121,7 @@ export async function title(ctx: Context, view: HTMLElement, id: string) {
     if (item.t === 'live' || item.t === 'radio') secondary.append(button('recordNow', () => api('/api/dvr/now', { k: item.k }).then(() => notice('recording.scheduled')), 'record'));
   });
 }
-export async function guide(ctx: Context, view: HTMLElement, params: URLSearchParams) {
-  let from = Number(params.get('from')) || Date.now() - 1800000, offset = 0;
-  const tools = el('div', { class: 'actions' }), body = el('div', { class: 'guide' });
-  view.append(heading('guide'), tools, body);
-  const load = async () => {
-    const channels = await ctx.catalog.query({ type: 'live', offset, limit: 30, sort: 'az' });
-    const programmes = await api(`/api/epg/range?keys=${key(channels.items.map(i => i.k).join(','))}&from=${from}&to=${from + 4 * 3600000}`, undefined, 'GET', ctx.signal);
-    ctx.mount(() => {
-      body.replaceChildren(el('div', { class: 'guide-timeline' }, live(() => date(from, { weekday: 'long', month: 'long', day: 'numeric' })), ...Array.from({ length: 4 }, (_, i) => live(() => clock(from + i * 3600000)))));
-      for (const channel of channels.items) {
-        const row = el('div', { class: 'guide-row' }, el('button', { class: 'guide-channel', content: channel.n, onclick: () => ctx.player.play(channel) }));
-        const list = el('div', { class: 'guide-programmes' }); const shift = (Number(channel.sh) || 0) * 3600000; const ps = (programmes[channel.k] || []).map((p: any) => ({ ...p, s: p.s + shift, e: p.e + shift }));
-        if (!ps.length) list.append(el('span', { class: 'guide-empty', text: 'guide.empty' }));
-        for (const p of ps) { const b = el('button', { class: 'programme' + (p.s <= Date.now() && p.e > Date.now() ? ' now' : ''), onclick: () => programActions(ctx, channel, p) }, live(() => `${clock(p.s)} – ${clock(p.e)}`), el('strong', { content: p.t || channel.n })); b.style.flexBasis = `${Math.max(150, (Math.min(p.e, from + 14400000) - Math.max(p.s, from)) / 14400000 * 1000)}px`; list.append(b); } row.append(list); body.append(row);
-      }
-    });
-  };
-  tools.append(button('guide.previousTime', () => { from -= 4 * 3600000; return load(); }, 'back'), button('onNow', () => { from = Date.now() - 1800000; return load(); }, 'live'), button('guide.nextTime', () => { from += 4 * 3600000; return load(); }, 'next'), button('previous', () => { offset = Math.max(0, offset - 30); return load(); }), button('next', () => { offset += 30; return load(); }));
-  await load(); onCleanup(onLanguage(() => { void load().catch(notifyError); }));
-}
+export function guide(ctx: Context, view: HTMLElement, params: URLSearchParams) { return guideScreen(ctx, view, params, programActions); }
 function programActions(ctx: Context, channel: Item, p: RecordData) { return modal('guide.programme', (body, close) => {
   body.append(el('h3', { content: p.t }), live(() => `${date(p.s)} · ${clock(p.s)} – ${clock(p.e)}`), el('p', { content: p.d || '' }));
   if (p.s <= Date.now() && p.e > Date.now()) body.append(button('watchLive', () => { close(); return ctx.player.play(channel); }, 'play', 'primary'));
@@ -248,6 +232,7 @@ export function settings(ctx: Context, view: HTMLElement, _args?: string[], para
   view.append(playback);
   const device = el('section', { class: 'panel' }, el('h2', { text: 'thisDevice' }), field('interface', select('interface', [{ value: 'modern', label: 'modern' }, { value: 'legacy', label: 'legacy' }], 'modern', async v => { if (v === 'legacy') { await ctx.player.stop(); setCookie('iptv_ui', 'legacy'); location.assign('/legacy' + (location.hash || '#/home')); } })), button('parental.lock', () => api('/api/parental/lock', {}).then(() => notice('saved'))), button('signOut', async () => { if (await confirm('signOut.confirm')) { await ctx.player.stop(); await api('/api/logout', {}); location.assign('/modern'); } }));
   view.append(device);
+  device.append(el('div', { class: 'app-refresh' }, button('app.refresh', ctx.reloadApp, 'refresh'), el('p', { class: 'muted', text: 'app.refreshHelp' })));
   const advanced = el('section', { class: 'panel' }, el('h2', { text: 'advanced' }), link('bookmarks', '#/bookmarks', 'list', 'button'), link('downloads', '#/downloads', 'download', 'button'), link('sports', '#/sports', 'star', 'button'), link('sharedLists', '#/sharedLists', 'user', 'button'), link('wishlist', '#/wishlist', 'star', 'button'), link('viewing', '#/viewing', 'info', 'button'), link('history', '#/history', 'guide', 'button'), link('queue', '#/queue', 'series', 'button'));
   view.append(advanced);
   languagesPanel.dataset.section = 'languages'; playback.dataset.section = 'playback'; device.dataset.section = 'device'; advanced.dataset.section = 'device';
