@@ -8,4 +8,12 @@
     <string name="ask_leave">Leave</string>
     <string name="err_address">That doesn’t look like an address. It starts with http:// or https://</string>
     <string name="err_unreachable">Nothing answered at %1$s. Check the address, and that this device is on the same network as the server.</string>
+    <string name="shortcut_service_desc">Opens Superstation when the configured shortcut button on the TV remote is pressed.</string>
+    <string name="ask_shortcut">Remote button</string>
+    <string name="shortcut_title">Remote shortcut button</string>
+    <string name="shortcut_message">Press the remote button you want to use to open Superstation, or press Back to cancel. Current key code: %1$d</string>
+    <string name="shortcut_saved">Remote button saved: key %1$d</string>
+    <string name="discover_searching">Searching the local network for Superstation…</string>
+    <string name="discover_found">Servers found on your network:</string>
+    <string name="discover_none">No server answered automatically on the local network. Enter its address below:</string>
 </resources>

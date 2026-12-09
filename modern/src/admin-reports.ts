@@ -4,6 +4,7 @@ import { date, duration, number, plural, t, message } from './i18n';
 import type { Context } from './context';
 import type { RecordData } from './types';
 import { createRoot, onCleanup } from 'solid-js';
+import { readChoice, writeChoice } from './browse-state';
 
 const sum = (values: RecordData = {}) => Object.values(values).reduce((total: number, value) => total + (Number(value) || 0), 0);
 function bytes(value: number) { const i = value > 0 ? Math.min(3, Math.floor(Math.log(value) / Math.log(1024))) : 0; return `${number(value / 1024 ** i, { maximumFractionDigits: 1 })} ${t(['stats.byte', 'stats.kilobyte', 'stats.megabyte', 'stats.gigabyte'][i])}`; }
@@ -15,8 +16,9 @@ function table(label: string, headings: string[], rows: (() => string)[][]) {
 function summary(values: [string, () => string][]) { return el('dl', { class: 'admin-summary report-summary' }, ...values.map(([id, value]) => el('div', {}, el('dt', { text: id }), el('dd', {}, live(value))))); }
 
 export async function statistics(ctx: Context, target: HTMLElement) {
-  const body = el('div'); let generation = 0, loadedDays = 30, release: (() => void) | undefined; onCleanup(() => { generation++; release?.(); });
-  const period = select('stats.period', [7, 30, 90].map(days => ({ value: String(days), text: () => plural('stats.days', days, { n: number(days) }) })), '30', v => load(Number(v)));
+  const saved = readChoice(ctx.me.id, 'admin.stats.period', ['7', '30', '90'], '30');
+  const body = el('div'); let generation = 0, loadedDays = Number(saved), release: (() => void) | undefined; onCleanup(() => { generation++; release?.(); });
+  const period = select('stats.period', [7, 30, 90].map(days => ({ value: String(days), text: () => plural('stats.days', days, { n: number(days) }) })), saved, v => load(Number(v)));
   target.append(el('div', { class: 'report-toolbar' }, field('stats.period', period)), body);
   async function load(days: number) {
     const ticket = ++generation; body.setAttribute('aria-busy', 'true');
@@ -42,17 +44,18 @@ export async function statistics(ctx: Context, target: HTMLElement) {
         });
       });
       loadedDays = days;
+      writeChoice(ctx.me.id, 'admin.stats.period', String(days));
     } catch (error) { if (ticket === generation) period.value = String(loadedDays); throw error; }
     finally { if (ticket === generation) body.removeAttribute('aria-busy'); }
   }
-  await load(30);
+  await load(Number(saved));
 }
 
 export async function errorReports(ctx: Context, target: HTMLElement) {
   const data = await api('/api/admin/errors', undefined, 'GET', ctx.signal);
   ctx.mount(() => {
     const issues: RecordData[] = data.issues || [], list = el('div', { class: 'issue-list' });
-    const status = select('errors.filter', ['open', 'fixed', 'all'].map(value => ({ value, label: 'errors.status.' + value })), 'open', () => draw());
+    const status = select('errors.filter', ['open', 'fixed', 'all'].map(value => ({ value, label: 'errors.status.' + value })), readChoice(ctx.me.id, 'admin.errors.status', ['open', 'fixed', 'all'], 'open'), () => { writeChoice(ctx.me.id, 'admin.errors.status', status.value); draw(); });
     const counts = el('div');
     const collecting = el('input', { type: 'checkbox', checked: !!data.on, onchange: async () => { const previous = !collecting.checked; collecting.disabled = true; try { await api('/api/admin/errors-settings', { on: collecting.checked }, 'PUT'); notice('saved'); } catch (error) { collecting.checked = previous; notifyError(error); } finally { collecting.disabled = false; } } });
     const collect = field('errors.collect', collecting); collect.classList.add('toggle-field');

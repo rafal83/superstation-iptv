@@ -1,7 +1,8 @@
 import { createEffect, createRoot, createSignal, onCleanup } from 'solid-js';
 import { api, key } from './api';
 import { button, el, icon, live } from './dom';
-import { duration, locale, t } from './i18n';
+import { duration, locale, t, clock } from './i18n';
+import { playbackEnd } from './playback-time';
 import { isBackKey } from './remote-back';
 import { youtubeAPI, youtubeEmbed } from './youtube';
 import type { Context } from './context';
@@ -37,7 +38,9 @@ export function openTrailer(ctx: Context, item: Item) {
       const toggle = () => { if (!ready) return; if (paused()) player.playVideo(); else player.pauseVideo(); showControls(); };
       const play = button('playPause', toggle, 'pause', 'icon-button primary');
       const sound = button('player.mute', () => { if (!ready) return; setMuted(!muted()); if (muted()) player.mute(); else player.unMute(); showControls(); }, 'volume', 'icon-button');
-      const time = live(() => `${duration(position(), true)} / ${duration(total(), true)}`); time.classList.add('player-time');
+      const [now, setNow] = createSignal(Date.now());
+      const time = el('span', { class: 'player-time' }, live(() => `${duration(position(), true)} / ${duration(total(), true)}`), live(() => { const end = playbackEnd(total(), position(), 1, now()); return end === undefined ? '' : t('player.endsAt', { time: clock(end) }); }));
+      time.lastElementChild!.classList.add('player-ending');
       const controls = el('div', { class: 'player-controls' }, seek, el('div', { class: 'player-buttons' }, play, sound, time));
       layer.append(status, top, controls);
       function showControls() {
@@ -112,7 +115,7 @@ export function openTrailer(ctx: Context, item: Item) {
             onAutoplayBlocked: () => { if (disposed) return; if (!muted()) { setMuted(true); player.mute(); player.playVideo(); } else fail(); },
             onError: fail,
           } });
-          poll = setInterval(() => { if (!disposed && ready) { setPosition(Number(player.getCurrentTime()) || 0); setTotal(Number(player.getDuration()) || 0); } }, 500);
+          poll = setInterval(() => { if (!disposed && ready) { setNow(Date.now()); setPosition(Number(player.getCurrentTime()) || 0); setTotal(Number(player.getDuration()) || 0); } }, 500);
         } catch { if (!disposed) fail(); }
       }
       void load(); showControls();

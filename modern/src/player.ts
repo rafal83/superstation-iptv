@@ -1,7 +1,9 @@
-import { createRoot, createEffect, createSignal } from 'solid-js';
+import { createRoot, createEffect, createSignal, onCleanup } from 'solid-js';
 import { api, key } from './api';
 import { el, button, field, select, modal, notifyError, live, notice, icon } from './dom';
-import { duration, t, locale, message, number } from './i18n';
+import { duration, t, locale, message, number, clock } from './i18n';
+import { isTelevision } from './platform';
+import { playbackEnd } from './playback-time';
 import type { Item, RecordData } from './types';
 import { isLive, programmeFeed, programmeInfo } from './programmes';
 import { isBackKey } from './remote-back';
@@ -73,10 +75,13 @@ export class Player {
       this.layer.dataset.seekable = String(!liveStream);
       const seek = el('input', { type: 'range', min: 0, max: item.d || 100, value: resume, step: 1, label: 'seek', class: 'seek', oninput: () => { this.seek(Number(seek.value)); } });
       seek.hidden = liveStream;
-      const time = el('span', { class: 'player-time' }, liveStream ? live(() => t('live')) : null);
-      const updateTime = () => { if (liveStream) return; const total = this.data.duration || item.d || video.duration; seek.hidden = !Number.isFinite(total) || total <= 0; seek.max = String(Number.isFinite(total) ? total : 100); seek.value = String(this.position); seek.style.setProperty('--seek-progress', `${Number.isFinite(total) && total > 0 ? Math.min(100, this.position / total * 100) : 0}%`); seek.setAttribute('aria-valuetext', `${duration(this.position, true)} / ${Number.isFinite(total) && total > 0 ? duration(total, true) : ''}`); time.textContent = Number.isFinite(total) && total > 0 ? `${duration(this.position, true)} / ${duration(total, true)}` : duration(this.position, true); };
+      const elapsed = el('span'), ending = el('span', { class: 'player-ending', hidden: true });
+      const time = el('span', { class: 'player-time' }, liveStream ? live(() => t('live')) : elapsed, ending);
+      const updateTime = () => { if (liveStream) return; const total = this.data.duration || item.d || video.duration; seek.hidden = !Number.isFinite(total) || total <= 0; seek.max = String(Number.isFinite(total) ? total : 100); seek.value = String(this.position); seek.style.setProperty('--seek-progress', `${Number.isFinite(total) && total > 0 ? Math.min(100, this.position / total * 100) : 0}%`); seek.setAttribute('aria-valuetext', `${duration(this.position, true)} / ${Number.isFinite(total) && total > 0 ? duration(total, true) : ''}`); elapsed.textContent = Number.isFinite(total) && total > 0 ? `${duration(this.position, true)} / ${duration(total, true)}` : duration(this.position, true); const end = playbackEnd(total, this.position, video.playbackRate); ending.hidden = end === undefined; ending.textContent = end === undefined ? '' : t('player.endsAt', { time: clock(end) }); };
       video.addEventListener('timeupdate', () => { updateTime(); if (!liveStream && Date.now() - this.lastProgress > 15000) { this.lastProgress = Date.now(); void this.save(); } });
       video.addEventListener('loadedmetadata', updateTime); updateTime();
+      video.addEventListener('ratechange', updateTime); createEffect(() => { locale(); updateTime(); });
+      const clockTimer = setInterval(updateTime, 15000); onCleanup(() => clearInterval(clockTimer));
       seek.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); void this.seek(this.position + (e.key === 'ArrowRight' ? 10 : -10)).then(updateTime).catch(notifyError); this.showControls(); } });
       video.addEventListener('ended', () => { if (!this.previewMode) { void this.save(true); this.onNext?.(); } });
       let statsRequested = false;
@@ -94,7 +99,7 @@ export class Player {
       const casting = control('cast', () => this.cast(), 'cast'), fullscreen = control('fullscreen', () => this.fullscreen(), 'full');
       sources.disabled = true;
       casting.hidden = !(window as any).chrome || !!(window as any).TvApp;
-      fullscreen.hidden = !this.layer.requestFullscreen || document.fullscreenEnabled === false || !!(window as any).TvApp;
+      fullscreen.hidden = !this.layer.requestFullscreen || document.fullscreenEnabled === false || isTelevision();
       const updateOptions = () => { audio.disabled = (this.engine?.audioTracks?.length || this.data.audio?.length || (video as any).audioTracks?.length || 0) < 2; subs.disabled = !this.engine?.subtitleTracks?.length && !this.data.subs?.length && !video.textTracks?.length && (liveStream || !this.capabilities().subtitles); quality.disabled = liveStream && !this.capabilities().ffmpeg; };
       updateOptions(); for (const event of ['loadedmetadata', 'playing', 'canplay']) video.addEventListener(event, updateOptions);
       this.layer.addEventListener('player-options', updateOptions);
@@ -109,7 +114,7 @@ export class Player {
         !liveStream ? skip(true) : null, time,
         sound, audio, subs, quality, sources, casting, fullscreen,
         minimize));
-      if (liveStream) { const feed = programmeFeed(signal); feed.watch([item]); controls.prepend(programmeInfo(item, () => feed.current(item))); }
+      if (liveStream) { const feed = programmeFeed(signal); feed.watch([item]); controls.prepend(programmeInfo(item, () => feed.current(item))); createEffect(() => { const p = feed.current(item); ending.hidden = !p; ending.textContent = p ? t('player.endsAt', { time: clock(p.e) }) : ''; }); }
       this.layer.append(controls); (options.host || this.container || document.getElementById('playback')!).append(this.layer);
       this.layer.append(button('player.return', () => this.expand(), 'full', 'mini-return'));
       if (this.previewMode) { this.layer.classList.add('background-player'); this.layer.setAttribute('aria-hidden', 'true'); (this.layer as HTMLElement & { inert: boolean }).inert = true; }

@@ -2,6 +2,7 @@ package org.superstation.tv;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Build;
@@ -18,8 +19,12 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
 
 /**
  * The whole app: a full-screen WebView that opens your server's address, asked for once and remembered.
@@ -38,6 +43,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private View fullView;
     private WebChromeClient.CustomViewCallback fullCallback;
+    private ServerDiscovery discovery;
     private boolean asking;
 
     @Override
@@ -98,6 +104,7 @@ public class MainActivity extends Activity {
             }
         });
 
+        applyIntentServer(getIntent());
         if (saved != null) {
             web.restoreState(saved);
         } else {
@@ -105,6 +112,24 @@ public class MainActivity extends Activity {
             if (url.isEmpty()) askAddress(null); else web.loadUrl(url);
         }
         web.requestFocus();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (applyIntentServer(intent) && web != null) {
+            web.loadUrl(prefs().getString(KEY_SERVER, ""));
+            web.requestFocus();
+        }
+    }
+
+    private boolean applyIntentServer(Intent intent) {
+        if (intent == null) return false;
+        String extra = tidy(intent.getStringExtra(KEY_SERVER));
+        if (extra.isEmpty()) return false;
+        prefs().edit().putString(KEY_SERVER, extra).apply();
+        return true;
     }
 
     private SharedPreferences prefs() {
@@ -130,37 +155,149 @@ public class MainActivity extends Activity {
         return v.matches("(?i)^https?://[^\\s/?#]+(/\\S*)?$") ? v : "";
     }
 
-    /** The one question this app asks: the server's address. */
+    private void stopDiscovery() {
+        if (discovery != null) {
+            discovery.stop();
+            discovery = null;
+        }
+    }
+
+    private void openServer(String url) {
+        prefs().edit().putString(KEY_SERVER, url).apply();
+        web.loadUrl(url);
+        web.requestFocus();
+    }
+
+    /** The one question this app asks: the server's address, found automatically via Zeroconf or typed manually. */
     private void askAddress(String message) {
         if (asking || isFinishing()) return;
         asking = true;
+        stopDiscovery();
+
+        float dp = getResources().getDisplayMetrics().density;
+        int padH = Math.round(20 * dp);
+        int padV = Math.round(10 * dp);
+
+        final LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(padH, padV, padH, padV);
+
+        final TextView statusView = new TextView(this);
+        statusView.setText(R.string.discover_searching);
+        statusView.setPadding(0, 0, 0, Math.round(8 * dp));
+        panel.addView(statusView);
+
+        final LinearLayout serversBox = new LinearLayout(this);
+        serversBox.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(serversBox);
+
+        final String initialUrl = prefs().getString(KEY_SERVER, "");
         final EditText box = new EditText(this);
         box.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         box.setSingleLine(true);
         box.setHint(R.string.ask_hint);
-        box.setText(prefs().getString(KEY_SERVER, ""));
+        box.setText(initialUrl);
         box.setSelection(box.getText().length());
-        final boolean first = prefs().getString(KEY_SERVER, "").isEmpty();
-        AlertDialog.Builder b = new AlertDialog.Builder(this)
+        panel.addView(box);
+
+        final boolean first = initialUrl.isEmpty();
+        final AlertDialog dlg = new AlertDialog.Builder(this)
                 .setTitle(R.string.ask_title)
                 .setMessage(message != null ? message : getString(R.string.ask_message))
-                .setView(box)
+                .setView(panel)
                 .setCancelable(!first)
                 .setPositiveButton(R.string.ask_open, (d, w) -> {
+                    stopDiscovery();
                     asking = false;
                     String url = tidy(box.getText().toString());
                     if (url.isEmpty()) { askAddress(getString(R.string.err_address)); return; }
-                    prefs().edit().putString(KEY_SERVER, url).apply();
-                    web.loadUrl(url);
-                    web.requestFocus();
+                    openServer(url);
                 })
                 .setNegativeButton(first ? R.string.ask_leave : android.R.string.cancel, (d, w) -> {
+                    stopDiscovery();
                     asking = false;
                     if (first) finish();
                 })
-                .setOnCancelListener(d -> asking = false);
-        b.show();
+                .setNeutralButton(R.string.ask_shortcut, (d, w) -> {
+                    stopDiscovery();
+                    asking = false;
+                    askShortcutButton(first);
+                })
+                .setOnCancelListener(d -> {
+                    stopDiscovery();
+                    asking = false;
+                })
+                .create();
+
+        discovery = new ServerDiscovery(this, new ServerDiscovery.Listener() {
+            @Override
+            public void onServerFound(String name, final String url) {
+                if (!asking || !dlg.isShowing()) return;
+                statusView.setText(R.string.discover_found);
+                Button btn = new Button(MainActivity.this);
+                btn.setAllCaps(false);
+                btn.setText(name + " — " + url);
+                btn.setOnClickListener(v -> {
+                    stopDiscovery();
+                    asking = false;
+                    if (dlg.isShowing()) dlg.dismiss();
+                    openServer(url);
+                });
+                serversBox.addView(btn);
+                if (serversBox.getChildCount() == 1 && box.getText().toString().equals(initialUrl)) {
+                    btn.requestFocus();
+                }
+            }
+
+            @Override
+            public void onScanFinished(boolean foundAny) {
+                if (!asking || !dlg.isShowing()) return;
+                if (!foundAny && serversBox.getChildCount() == 0) {
+                    statusView.setText(R.string.discover_none);
+                }
+            }
+        });
+
+        dlg.show();
         box.requestFocus();
+        discovery.start();
+    }
+
+    /** Lets the user press any non-navigation remote key to bind it as the Superstation launch button. */
+    private void askShortcutButton(final boolean returnToAsk) {
+        int current = prefs().getInt(RemoteButtonService.KEY_SHORTCUT, RemoteButtonService.DEFAULT_SHORTCUT_KEY);
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(R.string.shortcut_title)
+                .setMessage(getString(R.string.shortcut_message, current))
+                .setNegativeButton(android.R.string.cancel, (d, w) -> {
+                    RemoteButtonService.setCaptureListener(null);
+                    if (returnToAsk) askAddress(null);
+                })
+                .setOnCancelListener(d -> {
+                    RemoteButtonService.setCaptureListener(null);
+                    if (returnToAsk) askAddress(null);
+                })
+                .create();
+        final Runnable saveAndClose = () -> {
+            if (dlg.isShowing()) dlg.dismiss();
+            if (returnToAsk) askAddress(null);
+        };
+        RemoteButtonService.setCaptureListener(keyCode -> runOnUiThread(() -> {
+            prefs().edit().putInt(RemoteButtonService.KEY_SHORTCUT, keyCode).apply();
+            Toast.makeText(MainActivity.this, getString(R.string.shortcut_saved, keyCode), Toast.LENGTH_SHORT).show();
+            saveAndClose.run();
+        }));
+        dlg.setOnKeyListener((d, keyCode, event) -> {
+            if (RemoteButtonService.isReservedKey(keyCode)) return false;
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                RemoteButtonService.setCaptureListener(null);
+                prefs().edit().putInt(RemoteButtonService.KEY_SHORTCUT, keyCode).apply();
+                Toast.makeText(MainActivity.this, getString(R.string.shortcut_saved, keyCode), Toast.LENGTH_SHORT).show();
+                saveAndClose.run();
+            }
+            return true;
+        });
+        dlg.show();
     }
 
     /** What the server's pages can ask of the app (nothing else is exposed). */
@@ -228,6 +365,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        stopDiscovery();
         root.removeAllViews();
         web.destroy();
         super.onDestroy();

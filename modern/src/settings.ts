@@ -4,6 +4,7 @@ import { t, date, number, message } from './i18n';
 import type { Context } from './context';
 import type { RecordData } from './types';
 import { statistics, errorReports } from './admin-reports';
+import { configEditor } from './config-editor';
 type Spec = { name: string; label: string; type?: string; options?: { value: string; label?: string; text?: string }[]; required?: boolean };
 export function form(specs: Spec[], values: RecordData, save: (values: RecordData) => Promise<unknown>) {
   const inputs = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
@@ -15,8 +16,7 @@ export function form(specs: Spec[], values: RecordData, save: (values: RecordDat
   node.append(el('button', { type: 'submit', class: 'button primary', text: 'save' })); return node;
 }
 function jsonEditor(label: string, value: unknown, save: (data: any) => Promise<unknown>) {
-  const input = el('textarea', { class: 'input code', rows: 16, label, spellcheck: false }); input.value = JSON.stringify(value, null, 2);
-  return el('details', { class: 'advanced-editor' }, el('summary', { text: label }), el('p', { class: 'muted', text: 'advanced.help' }), el('form', { onsubmit: async (e: Event) => { e.preventDefault(); try { const data = JSON.parse(input.value); await save(data); notice('saved'); } catch (e) { notifyError(e); } } }, input, el('button', { type: 'submit', class: 'button primary', text: 'save' })));
+  return configEditor(label, value, save);
 }
 const tabs: [string, string][] = [['overview', 'overview'], ['providers', 'providers'], ['guides', 'guideSources'], ['profiles', 'profiles'], ['server', 'serverSettings'], ['integrations', 'integrations'], ['outputs', 'outputs'], ['mychannels', 'myChannels'], ['channels', 'channels'], ['parental', 'parental'], ['screentime', 'screenTime'], ['recording', 'recordings'], ['metadata', 'metadata'], ['health', 'health'], ['devices', 'devices'], ['backups', 'backups'], ['statistics', 'statistics'], ['errors', 'errorReports']];
 const groups: [string, string[]][] = [
@@ -94,7 +94,7 @@ export async function adminScreen(ctx: Context, view: HTMLElement, tab: string) 
         case 'integrations': await integration(ctx, content); break;
         case 'outputs': {
           const d = await api('/api/admin/outputs', undefined, 'GET', ctx.signal);
-          ctx.mount(() => { content.append(el('section', { class: 'panel' }, el('h2', { text: 'outputs' }), el('p', { text: 'outputs.help' }), jsonEditor('advanced.outputs', d.settings || d.config || d, v => api('/api/admin/outputs', v, 'PUT'))));
+          ctx.mount(() => { content.append(el('section', { class: 'panel' }, el('h2', { text: 'outputs' }), el('p', { text: 'outputs.help' }), jsonEditor('advanced.outputs', { xtream: d.xtream, hdhr: d.hdhr }, v => api('/api/admin/outputs', v, 'PUT'))));
             for (const p of d.profiles || data.profiles) content.append(el('section', { class: 'panel' }, el('h3', { content: p.name }), button('outputs.setLogin', async () => { const password = await prompt('password', 'password'); if (password !== null) { const result = await api(`/api/admin/outputs/logins/${key(p.id)}`, { password }); await modal('outputs.credentials', body => { for (const v of Object.values(result)) if (typeof v === 'string') body.append(el('code', { content: v })); }); } }), button('outputs.revoke', async () => { if (await confirm()) await api(`/api/admin/outputs/logins/${key(p.id)}`, undefined, 'DELETE').then(() => notice('saved')); })));
           }); break;
         }
@@ -112,7 +112,7 @@ export async function adminScreen(ctx: Context, view: HTMLElement, tab: string) 
           ctx.mount(() => {
             for (const [id, info] of Object.entries(d.profiles) as [string, RecordData][]) {
               const panel = el('section', { class: 'panel' }, el('h2', { content: data.profiles.find((p: any) => p.id === id)?.name || '' }));
-              panel.append(jsonEditor('advanced.screenTime', info.rule || null, rule => api(`/api/admin/screentime/${key(id)}`, { rule }, 'PUT')), button('screenTime.grant', async () => { const minutes = await prompt('minutes', 'number', '30'); if (minutes !== null) await api(`/api/admin/screentime/${key(id)}/grant`, { minutes: Number(minutes) }).then(() => notice('saved')); }), button('screenTime.reset', () => api(`/api/admin/screentime/${key(id)}/reset`, { clearUsed: true }).then(() => notice('saved')))); content.append(panel);
+              panel.append(jsonEditor('advanced.screenTime', info.rule || { on: false, mode: 'each', tz: d.tz || '', days: Array.from({ length: 7 }, () => ({ limit: null, from: '', to: '' })) }, rule => api(`/api/admin/screentime/${key(id)}`, { rule }, 'PUT')), button('screenTime.grant', async () => { const minutes = await prompt('minutes', 'number', '30'); if (minutes !== null) await api(`/api/admin/screentime/${key(id)}/grant`, { minutes: Number(minutes) }).then(() => notice('saved')); }), button('screenTime.reset', () => api(`/api/admin/screentime/${key(id)}/reset`, { clearUsed: true }).then(() => notice('saved')))); content.append(panel);
             }
             for (const request of d.pending || []) content.append(el('article', { class: 'panel list-entry' }, el('h3', { content: request.name }), button('allow', () => api(`/api/admin/screentime/requests/${key(request.id)}`, { ok: true, minutes: request.minutes }).then(ctx.refresh)), button('deny', () => api(`/api/admin/screentime/requests/${key(request.id)}`, { ok: false }).then(ctx.refresh))));
           }); break;
@@ -132,7 +132,7 @@ export async function adminScreen(ctx: Context, view: HTMLElement, tab: string) 
         case 'statistics': await statistics(ctx, content); break;
         case 'errors': await errorReports(ctx, content); break;
         case 'health': {
-          const d = await api('/api/admin/health', undefined, 'GET', ctx.signal); ctx.mount(() => { content.append(jsonEditor('advanced.health', d.settings || d.config || {}, v => api('/api/admin/health', v, 'PUT'))); for (const l of data.lists) content.append(el('section', { class: 'panel list-entry' }, el('h2', { content: l.name }), button('health.check', () => api(`/api/admin/health/lists/${key(l.id)}/check`, {}).then(() => notice('task.started'))), button('stop', () => api(`/api/admin/health/lists/${key(l.id)}/check`, undefined, 'DELETE').then(() => notice('task.stopped'))))); }); break;
+          const d = await api('/api/admin/health', undefined, 'GET', ctx.signal); ctx.mount(() => { content.append(jsonEditor('advanced.health', d.opts || {}, v => api('/api/admin/health', v, 'PUT'))); for (const l of data.lists) content.append(el('section', { class: 'panel list-entry' }, el('h2', { content: l.name }), button('health.check', () => api(`/api/admin/health/lists/${key(l.id)}/check`, {}).then(() => notice('task.started'))), button('stop', () => api(`/api/admin/health/lists/${key(l.id)}/check`, undefined, 'DELETE').then(() => notice('task.stopped'))))); }); break;
         }
         case 'channels': await channelEditor(ctx, content); break;
         case 'mychannels': {
@@ -171,7 +171,7 @@ async function provider(ctx: Context, item: RecordData = {}) {
 async function integration(ctx: Context, content: HTMLElement) {
   const d = await api('/api/admin/integrations', undefined, 'GET', ctx.signal);
   ctx.mount(() => {
-    content.append(el('section', { class: 'panel' }, el('h2', { text: 'subtitles' }), jsonEditor('advanced.integrations', { opensubtitles: d.opensubtitles, subdl: d.subdl, sources: d.sources, subListen: d.subListen }, v => api('/api/admin/integrations', v, 'PUT')), button('connectionTest', () => api('/api/admin/integrations/subtitles/test', {}).then(result => modal('test.result', body => { for (const r of Array.isArray(result) ? result : Object.values(result)) body.append(el('p', { content: typeof r === 'string' ? message(r) : JSON.stringify(r) })); })))));
+    content.append(el('section', { class: 'panel' }, el('h2', { text: 'subtitles' }), jsonEditor('advanced.integrations', { opensubtitles: d.opensubtitles, subdl: d.subdl, sources: d.sources, subListen: d.subListen }, v => api('/api/admin/integrations', v, 'PUT')), button('connectionTest', () => api('/api/admin/integrations/subtitles/test', {}).then(result => modal('test.result', body => { for (const [name, r] of Object.entries(result)) { const value: any = r; body.append(el('article', { class: 'connection-result' }, el('h3', { content: value?.name || name }), el('p', { content: typeof value === 'string' ? message(value) : value?.error ? message(value.error) : t(value?.ok ? 'connected' : 'attention') }))); } })))));
     const keys = el('section', { class: 'panel' }, el('h2', { text: 'apiKeys' }), button('apiKeys.create', () => modal('apiKeys.create', (body, close) => { body.append(form([{ name: 'name', label: 'name' }, { name: 'profile', label: 'profile', options: dataProfiles(ctx) }, { name: 'scope', label: 'scope', options: (d.scopes || []).map((s: any) => ({ value: typeof s === 'string' ? s : s.id, text: typeof s === 'string' ? s : s.name })) }], {}, async v => { const result = await api('/api/admin/apikeys', { ...v, scopes: [v.scope] }); close(); await modal('apiKeys.secret', body => body.append(el('code', { class: 'secret', content: result.token || result.key }))); ctx.refresh(); })); }), 'list'));
     for (const k of d.apiKeys || []) keys.append(el('div', { class: 'list-entry' }, el('span', { content: k.name }), button('revoke', async () => { if (await confirm()) await api(`/api/admin/apikeys/${key(k.id)}`, undefined, 'DELETE').then(ctx.refresh); })));
     content.append(keys);

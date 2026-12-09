@@ -16,6 +16,7 @@ import { heroPreview } from './hero-preview';
 import { guideScreen } from './guide';
 import { openTrailer } from './trailer-player';
 import { readBrowseState, writeBrowseState } from './browse-state';
+import { collectionKeys, readCollection, writeCollection } from './collections';
 export function heading(id: string, extra?: HTMLElement) { return el('header', { class: 'page-heading' }, el('div', {}, el('h1', { text: id })), extra); }
 function empty() { return el('div', { class: 'empty' }, el('h2', { text: 'empty' }), el('p', { text: 'empty.help' })); }
 function row(ctx: Context, target: HTMLElement, id: string, items: Item[], title?: string) {
@@ -47,12 +48,23 @@ export async function home(ctx: Context, view: HTMLElement) {
   });
 }
 export function browse(ctx: Context, view: HTMLElement, kind: string, params: URLSearchParams) {
-  const saved = readBrowseState(ctx.me.id, kind);
-  const type = ({ movies: 'movie', series: 'show', live: 'live', radio: 'radio' } as Record<string, string>)[kind];
+  const collection = readCollection(ctx.me.id, params);
+  const type = kind === 'mine' ? collection.source === 'channels' ? 'live' : collection.type : ({ movies: 'movie', series: 'show', live: 'live', radio: 'radio' } as Record<string, string>)[kind];
+  const statePage = kind === 'mine' ? `mine.${collection.source}.${type}` : kind;
+  const saved = readBrowseState(ctx.me.id, statePage);
   const search = el('input', { class: 'input search-input', type: 'search', label: 'search', placeholder: 'search.placeholder', value: params.has('q') ? params.get('q') || '' : saved.search, autocomplete: 'off' });
   const clearSearch = button('search.clear', () => { search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true })); search.focus(); }, 'close', 'icon-button search-clear'); clearSearch.hidden = !search.value;
   search.addEventListener('input', () => { clearSearch.hidden = !search.value; });
   const tools = el('div', { class: 'filters catalog-filters' + (kind === 'live' ? ' has-favourites' : '') }, el('div', { class: 'search-field' }, search, clearSearch)), host = el('div'); view.append(heading(kind), tools, host);
+  if (kind === 'mine') {
+    writeCollection(ctx.me.id, collection);
+    const choose = (source = collection.source, media = collection.type) => { writeCollection(ctx.me.id, { source, type: media }); ctx.go(`mine?collection=${source}&type=${media}`); };
+    const choices = el('div', { class: 'collection-choices', role: 'group', label: 'mine' });
+    for (const source of ['saved', 'liked', 'channels'] as const) { const b = button('collection.' + source, () => choose(source), source === 'liked' ? 'thumbup' : source === 'channels' ? 'heart' : 'list', 'tab' + (source === collection.source ? ' active' : '')); b.setAttribute('aria-pressed', String(source === collection.source)); choices.append(b); }
+    const controls = el('div', { class: 'collection-controls' }, choices);
+    if (collection.source !== 'channels') controls.append(select('collection.type', [{ value: 'movie', label: 'movies' }, { value: 'show', label: 'series' }], collection.type, value => choose(collection.source, value as 'movie' | 'show')));
+    view.insertBefore(controls, tools);
+  }
   let group = saved.group, sort = saved.sort, favourites = kind === 'live' && saved.favourites === true, ticket = 0, timeout: ReturnType<typeof setTimeout>, disposeList: (() => void) | undefined;
   let latestLoad: Promise<void> | undefined;
   const groups = select('category', [{ value: '', label: 'allCategories' }], '', value => { group = value; return load(); }); tools.append(groups);
@@ -61,10 +73,10 @@ export function browse(ctx: Context, view: HTMLElement, kind: string, params: UR
   if (onlyFavourites) tools.append(onlyFavourites);
   function load(): Promise<void> { const job = loadResult(); latestLoad = job; return job; }
   async function loadResult(): Promise<void> {
-    writeBrowseState(ctx.me.id, kind, { group, sort, search: search.value, favourites });
+    writeBrowseState(ctx.me.id, statePage, { group, sort, search: search.value, favourites });
     onlyFavourites?.setAttribute('aria-pressed', String(favourites)); onlyFavourites?.classList.toggle('is-selected', favourites);
     const data = ctx.personal.read();
-    const current = ++ticket, query = { type, search: search.value, group, sort, keys: kind === 'mine' ? [...(data.list || []), ...(data.favs || [])] : favourites ? data.favs || [] : undefined };
+    const current = ++ticket, query = { type, search: search.value, group, sort, keys: kind === 'mine' ? collectionKeys(data, collection.source) : favourites ? data.favs || [] : undefined };
     const result = await ctx.catalog.query({ ...query, limit: 1 }); const { createRoot } = await import('solid-js'); if (current !== ticket) { if (!ctx.signal.aborted) await latestLoad; return; }
     ctx.mount(() => {
       if (groups.options.length === 1) for (const g of result.groups) groups.append(el('option', { value: g, content: g }));
@@ -77,7 +89,7 @@ export function browse(ctx: Context, view: HTMLElement, kind: string, params: UR
     });
   }
   search.addEventListener('input', () => { clearTimeout(timeout); timeout = setTimeout(() => { void load().catch(notifyError); }, 180); });
-  if (kind === 'mine' || kind === 'live') { const signatureOf = (data: RecordData) => JSON.stringify([kind === 'mine' ? data.list : undefined, data.favs]); let signature = signatureOf(ctx.personal.read()); createEffect(() => { const next = signatureOf(ctx.personal.read()); if (next !== signature) { signature = next; if (kind === 'mine' || favourites) void load().catch(notifyError); } }); }
+  if (kind === 'mine' || kind === 'live') { const signatureOf = (data: RecordData) => JSON.stringify(kind === 'mine' ? collectionKeys(data, collection.source) : data.favs); let signature = signatureOf(ctx.personal.read()); createEffect(() => { const next = signatureOf(ctx.personal.read()); if (next !== signature) { signature = next; if (kind === 'mine' || favourites) void load().catch(notifyError); } }); }
   const off = ctx.catalog.onLoad(() => { void load().catch(notifyError); }); const offLang = onLanguage(() => { void load().catch(notifyError); });
   onCleanup(() => { ticket++; clearTimeout(timeout); disposeList?.(); off(); offLang(); });
   return load();
@@ -182,8 +194,8 @@ export async function social(ctx: Context, view: HTMLElement, page: string, id?:
 export async function party(ctx: Context, view: HTMLElement, id: string) {
   const data = await api(`/api/party/${key(id)}/join`, {}, 'POST', ctx.signal);
   const items = await ctx.catalog.get([data.k]);
-  ctx.mount(() => { view.replaceChildren(heading('watchParty'), el('h2', { content: data.n })); const thread = el('div', { class: 'thread' }), input = el('input', { class: 'input', label: 'message', placeholder: 'message.placeholder', required: true });
-    view.append(button('party.watch', async () => { ctx.player.party = ''; await ctx.player.play(items[0] || { k: data.k, n: data.n, t: data.t }); ctx.player.party = id; ctx.player.applyParty(data.state); }, 'play', 'primary'), button('party.leave', async () => { ctx.player.party = ''; await api(`/api/party/${key(id)}/leave`, {}); ctx.go('parties'); }), thread,
+  ctx.mount(() => { view.replaceChildren(heading('watchParty'), el('h2', { class: 'party-title', content: data.n })); const thread = el('div', { class: 'thread' }), input = el('input', { class: 'input', label: 'message', placeholder: 'message.placeholder', required: true });
+    view.append(el('div', { class: 'actions party-actions' }, button('party.watch', async () => { ctx.player.party = ''; await ctx.player.play(items[0] || { k: data.k, n: data.n, t: data.t }); ctx.player.party = id; ctx.player.applyParty(data.state); }, 'play', 'primary'), button('party.leave', async () => { ctx.player.party = ''; await api(`/api/party/${key(id)}/leave`, {}); ctx.go('parties'); })), thread,
       el('form', { class: 'message-form', onsubmit: async (e: Event) => { e.preventDefault(); try { await api(`/api/party/${key(id)}/chat`, { text: input.value }); input.value = ''; } catch (e) { notifyError(e); } } }, input, el('button', { type: 'submit', class: 'button', text: 'send' })));
     const timer = setInterval(() => { void api(`/api/party/${key(id)}`).then(p => ctx.mount(() => { thread.replaceChildren(...p.chat.map((m: any) => el('p', { content: m.text }))); if (p.state?.by !== ctx.me.id && ctx.player.party === id) ctx.player.applyParty(p.state); })).catch(notifyError); }, 3000); onCleanup(() => clearInterval(timer));
   });

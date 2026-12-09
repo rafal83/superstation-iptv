@@ -69,6 +69,7 @@ const { xmlEsc, fmtTime } = require('./lib/xmltv');
 const { HttpError, sendJSON, sendText, readBody, readJSON, isUrl, clampInt, log, isGuestId } = require('./lib/util');
 const { ErrorReports, scrub } = require('./lib/errors');
 const { makeRelay, testRelay, testRelayProxy, newSecret, relayDownloads, updateRelay, bundledRelay, playId, acctId, relayCfg, relayWire, pushRelaySettings, clearRelay } = require('./lib/streamrelay');
+const { startZeroconf } = require('./lib/zeroconf');
 const frontLink = require('./lib/front'); // (telling the front when this server is about to stop)
 
 let L = { names: {}, list: () => [] };
@@ -974,6 +975,16 @@ route('GET', '/api/modern/bootstrap', (req, res, p, q, ctx) => ({
   setup: !!accounts.d.site.setup, signedIn: !!ctx.sess,
   brand: settings().brand.name || 'Superstation IPTV',
 }), 'public');
+route('GET', '/api/discover', (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  return {
+    app: 'superstation',
+    name: settings().brand.name || 'Superstation',
+    version: cfg.version,
+    port: cfg.port,
+    proto: tls ? 'https' : 'http',
+  };
+}, 'public');
 route('GET', '/api/modern/catchup/:k', (req, res, p, q, ctx) => {
   const it = item(ctx, p.k);
   const url = catchupAddress(it, Number(q.get('from')), Number(q.get('to')));
@@ -4509,7 +4520,7 @@ async function handle(req, res) {
     // Just started: the page loads straight away; what needs the catalogue waits for it to be ready.
     // (At most 40 s — with the catalogue's own wait, under 100 s in all: a huge catalogue can take longer after a restart than a proxy waits — Cloudflare gives up after
     // 100 s and the page gets its error page. "Starting up" instead, and the page asks again by itself.)
-    if (catalogReady && /^\/(api|c|k|h)\//.test(pathname) && !/^\/api\/(login|boot|pair\/|events|profiles\/[^/]+\/select$|profiles\/leave$)/.test(pathname)) {
+    if (catalogReady && /^\/(api|c|k|h)\//.test(pathname) && !/^\/api\/(login|boot|discover$|modern\/bootstrap$|pair\/|events|profiles\/[^/]+\/select$|profiles\/leave$)/.test(pathname)) {
       const ready = await Promise.race([catalogReady.then(() => true, () => true), new Promise((r) => setTimeout(r, 40e3, false).unref())]);
       if (!ready) { res.setHeader('Retry-After', '5'); return sendJSON(res, 503, { error: 'The server is starting up — the catalogue is nearly ready.', starting: true }); }
     }
@@ -4685,11 +4696,13 @@ server.keepAliveTimeout = 65000;
 server.requestTimeout = 0;
 server.headersTimeout = 70000;
 
+let zeroconf = null;
 let shuttingDown = false;
 function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   log('Shutting down…');
+  if (zeroconf) { try { zeroconf.stop(); } catch {} zeroconf = null; }
   frontLink.tellFrontStopping();
   media.stopAll();
   lists.stopping(); // (a refresh under way isn't a crash: without this the list waited 6–48 hours after every restart that caught one)
@@ -4806,6 +4819,16 @@ process.on('unhandledRejection', (e) => { console.error('Unhandled promise rejec
   // Under the front (lib/front.js), which holds the port and hands over each connection; otherwise on the port itself.
   const front = require('./lib/front');
   const announce = () => {
+    if (!zeroconf && process.env.NO_ZEROCONF !== '1' && ['0.0.0.0', '::'].includes(cfg.host)) {
+      zeroconf = startZeroconf({
+        port: cfg.port,
+        getName: () => (settings().brand && settings().brand.name) || 'Superstation',
+        version: cfg.version,
+        https: !!tls,
+        hostname: HOSTNAME,
+        inDocker: IN_DOCKER,
+      });
+    }
     const urls = lanUrls();
     log(`Answering ${process.uptime().toFixed(1)} s after starting (memory limit ${(require('v8').getHeapStatistics().heap_size_limit / 1073741824).toFixed(1)} GB)`);
     const shown = ['0.0.0.0', '::'].includes(cfg.host) ? 'localhost' : cfg.host;

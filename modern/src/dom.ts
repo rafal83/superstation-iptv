@@ -1,5 +1,6 @@
 import { createEffect, createRoot, getOwner, runWithOwner, onCleanup } from 'solid-js';
 import { t, message } from './i18n';
+import { textEntry } from './text-entry';
 export type Child = Node | string | number | null | undefined | false;
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, any> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -15,6 +16,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<
     else if (value !== false && value != null) node.setAttribute(name, String(value));
   }
   for (const c of children.flat()) if (c !== undefined && c !== null && c !== false) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  if (tag === 'input' || tag === 'textarea') textEntry(node);
   return node;
 }
 export function live(fn: () => string, tag: keyof HTMLElementTagNameMap = 'span') { const node = el(tag); createEffect(() => { node.textContent = fn(); }); return node; }

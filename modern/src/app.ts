@@ -61,7 +61,7 @@ function toggleDrawer(open: boolean, returnFocus = true) {
 function shell() {
   shellDispose?.(); authDispose?.();
   shellDispose = createRoot(dispose => {
-    const brand = el('a', { class: 'brand', href: '#/home', 'aria-label': ctx.settings.brand?.name || 'Superstation' }, el('span', { class: 'brand-mark', 'aria-hidden': 'true' }, icon('play')), el('span', { class: 'brand-copy', content: ctx.settings.brand?.name || 'Superstation' }), el('small', { text: 'modern' }));
+    const brand = el('a', { class: 'brand', href: '#/home', 'data-spatial-skip': '', 'aria-label': ctx.settings.brand?.name || 'Superstation' }, el('span', { class: 'brand-mark', 'aria-hidden': 'true' }, icon('play')), el('span', { class: 'brand-copy', content: ctx.settings.brand?.name || 'Superstation' }), el('small', { text: 'modern' }));
     const side = el('aside', { class: 'sidebar', label: 'navigation' }, brand, el('nav', { class: 'primary-nav', label: 'navigation' }));
     side.addEventListener('pointerenter', () => document.body.classList.remove('sidebar-dismissed'));
     side.addEventListener('click', event => { const target = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#/"]'); if (target && side.contains(target)) { event.preventDefault(); chooseMenu(target.getAttribute('href')!.slice(2)); } });
@@ -81,12 +81,12 @@ function shell() {
     const menuButton = el('button', { type: 'button', id: 'menu-toggle', class: 'menu-toggle icon-button', label: 'navigation', 'aria-controls': 'main-navigation', 'aria-expanded': 'false', onclick: () => toggleDrawer(!document.body.classList.contains('sidebar-open')) }, icon('menu'));
     side.id = 'main-navigation';
     miniReturn = button('player.return', () => ctx.player.expand(), 'full', 'icon-button'); miniReturn.hidden = !ctx.player.layer?.classList.contains('mini');
-    const header = el('header', { class: 'topline' }, menuButton, el('a', { class: 'wordmark', href: '#/home', content: ctx.settings.brand?.name || 'Superstation' }), el('div', { class: 'topline-actions' }, miniReturn, el('a', { href: '#/alerts', class: 'icon-button', label: 'alerts' }, icon('bell')), el('a', { href: '#/settings?section=profile', class: 'header-profile', label: 'profile' }, el('span', { class: 'avatar', content: ctx.me.name.slice(0, 1) }))));
+    const header = el('header', { class: 'topline' }, menuButton, el('a', { class: 'wordmark', href: '#/home', 'data-spatial-skip': '', content: ctx.settings.brand?.name || 'Superstation' }), el('div', { class: 'topline-actions' }, miniReturn, el('a', { href: '#/alerts', class: 'icon-button', label: 'alerts' }, icon('bell')), el('a', { href: '#/settings?section=profile', class: 'header-profile', label: 'profile' }, el('span', { class: 'avatar', content: ctx.me.name.slice(0, 1) }))));
     const dock = el('nav', { class: 'mobile-nav', id: 'mobile-nav', label: 'navigation' });
     for (const [path, label, symbol] of [['home', 'home', 'home'], ['live', 'liveTV', 'live'], ['search', 'search', 'search'], ['more', 'more', 'dots'], ['settings?section=profile', 'profile', 'user']]) { const a = link(label, '#/' + path, symbol, 'dock-link'); a.dataset.page = path.split('?')[0]; a.dataset.focusId = 'dock-' + path; dock.append(a); }
     const backdrop = el('button', { type: 'button', id: 'nav-backdrop', class: 'nav-backdrop', label: 'navigation.close', tabindex: -1, onclick: () => toggleDrawer(false) });
     side.append(el('button', { type: 'button', class: 'drawer-close icon-button', label: 'navigation.close', onclick: () => toggleDrawer(false) }, icon('close')));
-    app.replaceChildren(el('a', { class: 'skip-link', href: '#main', text: 'skipContent' }), backdrop, side, header, main, dock); app.removeAttribute('aria-busy');
+    app.replaceChildren(el('a', { class: 'skip-link', href: '#main', 'data-spatial-skip': '', text: 'skipContent' }), backdrop, side, header, main, dock); app.removeAttribute('aria-busy');
     if (ctx.settings.brand?.accent && /^#[a-f0-9]{6}$/i.test(ctx.settings.brand.accent)) { document.documentElement.style.setProperty('--brand-accent', ctx.settings.brand.accent); }
     return dispose;
   });

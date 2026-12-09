@@ -65,6 +65,8 @@ export class Navigation {
     const code = e.keyCode, name = e.key;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(name) && !document.body.classList.contains('remote-navigation')) document.body.classList.add('remote-navigation');
     if (isBackKey(e)) {
+      const editor = document.activeElement as HTMLElement;
+      if (editor?.dataset.textEntry === 'editing') { e.preventDefault(); e.stopImmediatePropagation(); editor.dispatchEvent(new Event('text-entry-done')); return; }
       const dialog = document.querySelector<HTMLDialogElement>('dialog[open]:last-of-type');
       if (dialog) { e.preventDefault(); e.stopImmediatePropagation(); dialog.dispatchEvent(new Event('cancel', { cancelable: true })); return; }
       const mini = document.querySelector<HTMLElement>('#playback .player.mini');
@@ -74,6 +76,7 @@ export class Navigation {
       e.preventDefault(); e.stopImmediatePropagation(); this.back(); return;
     }
     const direction = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(name);
+    if (direction >= 0 && (document.activeElement as HTMLElement)?.dataset.textEntry === 'editing') return;
     const player = !document.querySelector('dialog[open]') && document.querySelector<HTMLElement>('#playback .player:not(.mini)');
     if (player && (direction >= 0 || name === 'Enter')) {
       const direct = !player.classList.contains('controls-visible') || document.activeElement === player;
