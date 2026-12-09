@@ -10,3 +10,18 @@ export function youtubeEmbed(id: string, origin: string, language: string, previ
     allowfullscreen: !preview,
   };
 }
+let youtube: Promise<any> | undefined;
+/** One API loader shared by background previews and the full-screen trailer player. */
+export function youtubeAPI() {
+  const global = window as any;
+  if (global.YT?.Player) return Promise.resolve(global.YT);
+  if (!youtube) youtube = new Promise((resolve, reject) => {
+    const script = document.createElement('script'); script.src = 'https://www.youtube.com/iframe_api'; script.async = true;
+    const previous = global.onYouTubeIframeAPIReady;
+    const fail = () => { clearTimeout(timeout); script.remove(); global.onYouTubeIframeAPIReady = previous; youtube = undefined; reject(new Error('trailer')); };
+    const timeout = setTimeout(fail, 12000);
+    global.onYouTubeIframeAPIReady = () => { clearTimeout(timeout); previous?.(); resolve(global.YT); };
+    script.onerror = fail; document.head.append(script);
+  });
+  return youtube;
+}

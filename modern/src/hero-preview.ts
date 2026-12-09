@@ -4,20 +4,7 @@ import { button, el, icon, live } from './dom';
 import { locale, onLanguage, t } from './i18n';
 import type { Context } from './context';
 import type { Item } from './types';
-import { youtubeEmbed } from './youtube';
-let youtube: Promise<any> | undefined;
-function youtubeAPI() {
-  const global = window as any; if (global.YT?.Player) return Promise.resolve(global.YT);
-  if (!youtube) youtube = new Promise((resolve, reject) => {
-    const script = el('script', { src: 'https://www.youtube.com/iframe_api', async: true });
-    const previous = global.onYouTubeIframeAPIReady;
-    const fail = () => { clearTimeout(timeout); script.remove(); global.onYouTubeIframeAPIReady = previous; youtube = undefined; reject(new Error('trailer')); };
-    const timeout = setTimeout(fail, 12000);
-    global.onYouTubeIframeAPIReady = () => { clearTimeout(timeout); previous?.(); resolve(global.YT); };
-    script.onerror = fail; document.head.append(script);
-  });
-  return youtube;
-}
+import { youtubeAPI, youtubeEmbed } from './youtube';
 // Only the featured title gets a player; sound is requested unless the viewer muted it.
 export function heroPreview(ctx: Context, hero: HTMLElement, featured: Item) {
   if (ctx.settings.off?.trailers) return;

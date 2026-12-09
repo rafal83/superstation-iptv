@@ -26,3 +26,30 @@ test('background trailers request sound and remain controllable, with an explici
   assert.equal(modal.allowfullscreen, true);
   assert.match(modal.allow, /fullscreen/);
 });
+
+test('previews and full-screen trailers share one API request and reuse its ready player', async () => {
+  const { youtubeAPI } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64') + '#shared-loader');
+  const scripts = [];
+  globalThis.window = {};
+  globalThis.document = { createElement: () => ({}), head: { append: script => scripts.push(script) } };
+  try {
+    const first = youtubeAPI(), second = youtubeAPI();
+    assert.equal(first, second); assert.equal(scripts.length, 1);
+    window.YT = { Player: function () {} }; window.onYouTubeIframeAPIReady();
+    assert.equal(await first, window.YT); assert.equal(await youtubeAPI(), window.YT);
+  } finally { delete globalThis.window; delete globalThis.document; }
+});
+
+test('a failed API load is removed and a subsequent trailer can retry', async () => {
+  const { youtubeAPI } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64') + '#retry-loader');
+  const scripts = [];
+  globalThis.window = {};
+  globalThis.document = { createElement: () => ({ remove() { this.removed = true; } }), head: { append: script => scripts.push(script) } };
+  try {
+    const first = youtubeAPI(); const rejected = assert.rejects(first, /trailer/); scripts[0].onerror(); await rejected;
+    assert.equal(scripts[0].removed, true);
+    const retry = youtubeAPI(); assert.equal(scripts.length, 2);
+    window.YT = { Player: function () {} }; window.onYouTubeIframeAPIReady();
+    assert.equal(await retry, window.YT);
+  } finally { delete globalThis.window; delete globalThis.document; }
+});
