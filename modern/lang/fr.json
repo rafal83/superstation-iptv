@@ -507,6 +507,7 @@
     "seen.error.state": "Indiquez si ce titre a déjà été vu.",
     "featured.instructions": "Gauche et droite parcourent les titres. Bas accède aux actions, haut au menu et OK à la fiche.",
     "config.value": "Valeur",
+    "config.groupTarget": "Catégorie de remplacement",
     "config.add": "Ajouter une entrée",
     "config.item": "Entrée {n}",
     "config.field.opensubtitles": "OpenSubtitles",
@@ -644,6 +645,11 @@
     "config.option.order.oldest": "Plus anciens",
     "config.option.order.alpha": "Alphabétique",
     "config.option.access.all": "Tout le monde",
-    "config.option.access.admin": "Administrateurs"
+    "config.option.access.admin": "Administrateurs",
+    "config.field.type": "Type",
+    "config.field.hide": "Masquer la catégorie",
+    "config.field.types": "Types de contenus",
+    "config.field.n": "Nom",
+    "config.field.words": "Expressions recherchées"
   }
 }

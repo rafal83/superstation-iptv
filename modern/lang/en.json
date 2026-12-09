@@ -506,6 +506,7 @@
     "seen.error.state": "Choose whether this title has been seen.",
     "featured.instructions": "Left and right browse titles. Down opens the actions, up opens the menu, and OK opens the details.",
     "config.value": "Value",
+    "config.groupTarget": "Replacement category",
     "config.add": "Add an entry",
     "config.item": "Entry {n}",
     "config.field.opensubtitles": "OpenSubtitles",
@@ -643,6 +644,11 @@
     "config.option.order.oldest": "Oldest first",
     "config.option.order.alpha": "Alphabetical",
     "config.option.access.all": "Everyone",
-    "config.option.access.admin": "Administrators"
+    "config.option.access.admin": "Administrators",
+    "config.field.type": "Type",
+    "config.field.hide": "Hide category",
+    "config.field.types": "Content types",
+    "config.field.n": "Name",
+    "config.field.words": "Search phrases"
   }
 }
