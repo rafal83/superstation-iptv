@@ -138,7 +138,7 @@ export class Player {
       if (!source) throw new Error(t('sources.busy'));
       this.alt = source.alt;
       if (options.url || options.mode || this.prefs().quality === 'transcode') await this.startSession(resume, options.mode || 'auto', options.url);
-      else { const { url } = await api('/api/play/external', { k: item.k, alt: this.alt }, 'POST', signal); if (ticket !== this.version) return; this.mode = 'direct'; await this.attach(url, resume); }
+      else await this.startExternal(resume, source, signal);
       if (ticket !== this.version) return;
       this.playReady = true; this.markStarted();
       this.onPresence?.({ k: item.k, n: item.n, pos: this.position, alt: this.alt });
@@ -149,23 +149,61 @@ export class Player {
   minimize() { if (!this.layer || this.previewMode) return; this.layer.classList.add('mini'); document.body.classList.remove('is-playing'); this.onMini?.(true); }
   expand() { if (!this.layer) return; this.layer.classList.remove('mini'); document.body.classList.add('is-playing'); this.onMini?.(false); this.controlFocus = undefined; this.showControls(true); }
   private async playVideo(video: HTMLVideoElement) { try { await video.play(); } catch (error) { if ((error as Error).name === 'NotAllowedError' && !video.muted) { video.muted = true; await video.play().catch(() => this.showControls()); } else this.showControls(); } }
+  private canDirect(url?: string, source?: RecordData) {
+    if (this.capabilities().routing === 'server' || source?.proxy) return false;
+    const mixed = location.protocol === 'https:' && (!!source?.mixed || (!!url && /^http:/i.test(url)));
+    if (mixed && !(window as any).TvApp) return false;
+    return true;
+  }
+  private async startExternal(start: number, source?: RecordData, signal?: AbortSignal) {
+    const ticket = this.version;
+    if (!this.item) return;
+    if (!this.canDirect(undefined, source)) { await this.startRelay(start, signal); return; }
+    const { url } = await api('/api/play/external', { k: this.item.k, alt: this.alt }, 'POST', signal);
+    if (ticket !== this.version) return;
+    if (!this.canDirect(url, source)) { await this.startRelay(start, signal); return; }
+    this.mode = 'direct';
+    await this.attach(url, start);
+  }
+  private async startRelay(start: number, signal?: AbortSignal) {
+    const ticket = this.version;
+    if (!this.item) return;
+    this.mode = 'relay';
+    try {
+      const data = await api('/api/play/relay', { k: this.item.k, sk: this.item.sk, alt: this.alt, sniff: true }, 'POST', signal);
+      if (ticket === this.version) await this.attach(data.url, start, data.kind);
+      return;
+    } catch (error) {
+      if ((error as Error).name === 'AbortError' || ticket !== this.version) throw error;
+    }
+    if (this.capabilities().routing === 'direct-only') { notice('error.playback', true); return; }
+    await this.startSession(start);
+  }
   private async attach(url: string, start = 0, kind = '') {
     const video = this.video!, ticket = this.version;
+    const resolved = new URL(url, location.href).href;
+    const mixedHttp = location.protocol === 'https:' && /^http:/i.test(resolved);
     this.engine?.destroy?.(); this.engine = null; video.removeAttribute('src'); video.load();
-    if ((kind === 'hls' || /\.m3u8(?:[?]|$)/i.test(url)) && !video.canPlayType('application/vnd.apple.mpegurl')) {
+    if ((kind === 'hls' || /\.m3u8(?:[?]|$)/i.test(resolved)) && !video.canPlayType('application/vnd.apple.mpegurl')) {
       await script('/vendor/hls.min.js'); if (ticket !== this.version) return;
       if (!window.Hls.isSupported()) throw new Error(t('error.playback'));
-      const hls = this.engine = new window.Hls({ maxBufferLength: 25, backBufferLength: 15, maxMaxBufferLength: 45, startPosition: Math.max(0, start - this.offset), enableWorker: true }); hls.loadSource(url); hls.attachMedia(video);
+      const hls = this.engine = new window.Hls({ maxBufferLength: 25, backBufferLength: 15, maxMaxBufferLength: 45, startPosition: Math.max(0, start - this.offset), enableWorker: !mixedHttp });
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => { const audio = hls.audioTracks?.findIndex((a: any) => a.lang?.startsWith(this.prefs().audioLang)); if (audio >= 0 && this.prefs().audioLang) hls.audioTrack = audio; const sub = hls.subtitleTracks?.findIndex((a: any) => a.lang?.startsWith(this.prefs().subLang)); if (sub >= 0 && this.prefs().subsMode === 'always') hls.subtitleTrack = sub; void this.playVideo(video); });
       hls.on(window.Hls.Events.ERROR, (_: any, d: any) => { if (d.fatal && ticket === this.version && this.engine === hls) void this.fallback(this.position || start).catch(notifyError); });
-    } else if (kind === 'ts' || /\.ts(?:[?]|$)/i.test(url)) {
+      hls.loadSource(resolved); hls.attachMedia(video);
+    } else if (kind === 'ts' || /\.ts(?:[?]|$)/i.test(resolved)) {
       await script('/vendor/mpegts.js'); if (ticket !== this.version) return;
       if (!window.mpegts?.isSupported()) { await this.startSession(start); return; }
-      const engine = this.engine = window.mpegts.createPlayer({ type: 'mpegts', url, isLive: this.item?.t === 'live' }, { enableWorker: true, lazyLoad: true, autoCleanupSourceBuffer: true }); engine.attachMediaElement(video); engine.load(); await this.playVideo(video);
+      const live = this.item?.t === 'live';
+      const engine = this.engine = window.mpegts.createPlayer({ type: 'mpegts', url: resolved, isLive: live }, { enableWorker: !mixedHttp, lazyLoad: !live, autoCleanupSourceBuffer: true });
       engine.on(window.mpegts.Events.ERROR, () => { if (ticket === this.version && this.engine === engine) void this.fallback(this.position || start).catch(notifyError); });
-    } else if (kind === 'dash' || /\.mpd(?:[?]|$)/i.test(url)) {
-      await script('/vendor/shaka-player.compiled.js'); if (ticket !== this.version) return; const engine = this.engine = new window.shaka.Player(); await engine.attach(video); await engine.load(url, start); await this.playVideo(video);
-    } else { video.src = url; video.addEventListener('loadedmetadata', () => { if (start > this.offset && Number.isFinite(video.duration)) video.currentTime = start - this.offset; }, { once: true }); await this.playVideo(video); }
+      engine.attachMediaElement(video); engine.load(); await this.playVideo(video);
+    } else if (kind === 'dash' || /\.mpd(?:[?]|$)/i.test(resolved)) {
+      await script('/vendor/shaka-player.compiled.js'); if (ticket !== this.version) return;
+      const engine = this.engine = new window.shaka.Player();
+      engine.addEventListener('error', () => { if (ticket === this.version && this.engine === engine) void this.fallback(this.position || start).catch(notifyError); });
+      await engine.attach(video); await engine.load(resolved, start); await this.playVideo(video);
+    } else { video.src = resolved; video.addEventListener('loadedmetadata', () => { if (start > this.offset && Number.isFinite(video.duration)) video.currentTime = start - this.offset; }, { once: true }); await this.playVideo(video); }
   }
   private fallback(start: number): Promise<void> {
     if (this.fallbackPending) return this.fallbackPending;
@@ -173,11 +211,11 @@ export class Player {
     const work = async () => {
       if (!this.item) return;
       if (this.mode === 'direct') {
-        this.mode = 'relay';
-        try { const data = await api('/api/play/relay', { k: this.item.k, sk: this.item.sk, alt: this.alt, sniff: true }, 'POST', this.abort?.signal); if (ticket === this.version) await this.attach(data.url, start, data.kind); return; } catch (error) { if ((error as Error).name === 'AbortError') throw error; }
+        await this.startRelay(start, this.abort?.signal);
+        return;
       }
       if (ticket !== this.version) return;
-      if (this.mode === 'transcode') { notice('error.playback', true); return; }
+      if (this.mode === 'transcode' || this.capabilities().routing === 'direct-only') { notice('error.playback', true); return; }
       await this.startSession(start, this.mode === 'remux' ? 'transcode' : 'auto');
     };
     this.fallbackPending = work().finally(() => { if (ticket === this.version) this.fallbackPending = undefined; }); return this.fallbackPending;
@@ -223,7 +261,7 @@ export class Player {
   }
   private subtitle(url: string, label: string) { if (!this.video) return; this.video.querySelectorAll('track').forEach(n => n.remove()); const track = el('track', { kind: 'subtitles', src: url, srclang: this.prefs().subLang || locale(), label, default: true }); this.video.append(track); track.addEventListener('load', () => { track.track.mode = 'showing'; }); }
   private async searchSubtitles() { const data = await api(`/api/opensubs/search?k=${key(this.item!.k)}&langs=${key(this.prefs().subLang || locale())}`); await modal('subtitles.search', (body, close) => { for (const sub of data.list || []) body.append(el('button', { class: 'button block', content: sub.name || sub.release || sub.lang, onclick: async () => { try { const file = await api('/api/opensubs/get', { k: this.item!.k, ...sub }); this.subtitle(file.url, sub.lang); close(); } catch (e) { notifyError(e); } } })); if (!(data.list || []).length) body.append(el('p', { text: 'empty' })); }); }
-  private async sources() { if (!this.item) return; const d = await api('/api/play/sources', { k: this.item.k, origin: location.origin }); await modal('sources', (body, close) => { for (const s of d.sources) body.append(el('button', { class: 'button block', disabled: s.busy || !!s.bump?.length, content: s.name || String(s.alt + 2), onclick: () => { this.alt = s.alt; close(); if (this.mode === 'direct' || this.mode === 'relay') void api('/api/play/external', { k: this.item!.k, alt: this.alt }).then(d => { this.mode = 'direct'; return this.attach(d.url, this.position); }).catch(notifyError); else void this.startSession(this.position).catch(notifyError); } })); }); }
+  private async sources() { if (!this.item) return; const d = await api('/api/play/sources', { k: this.item.k, origin: location.origin }); await modal('sources', (body, close) => { for (const s of d.sources) body.append(el('button', { class: 'button block', disabled: s.busy || !!s.bump?.length, content: s.name || String(s.alt + 2), onclick: () => { this.alt = s.alt; close(); if (this.mode === 'direct' || this.mode === 'relay') void this.startExternal(this.position, s, this.abort?.signal).catch(notifyError); else void this.startSession(this.position).catch(notifyError); } })); }); }
   private settings() { return modal('quality', (body, close) => {
     const quality = select('quality', [{ value: '0', label: 'automatic' }, ...[2160, 1080, 720, 480].map(h => ({ value: String(h), text: `${h}p` }))], String(this.quality), async v => { this.quality = Number(v); close(); await this.startSession(this.position, v === '0' ? 'auto' : 'transcode'); });
     quality.disabled = !this.capabilities().ffmpeg;
