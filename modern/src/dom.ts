@@ -37,6 +37,7 @@ const paths: Record<string, string> = {
   grid: 'M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z', chat: 'M3 3H21V17H9L3 22Z', cast: 'M3 8V3H21V20H16M3 12Q11 12 11 20M3 16Q7 16 7 20',
   heart: 'M12 21Q-5 10 4 4Q9 1 12 7Q15 1 20 4Q29 10 12 21', info: 'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 11V18M12 6V7',
   full: 'M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15', download: 'M12 3V16M6 10 12 16 18 10M3 21H21', guide: 'M3 3H21V21H3ZM3 9H21M9 9V21M9 15H21',
+  mute: 'M11 4 6 9H2V15H6L11 20ZM23 9 17 15M17 9 23 15', audio: 'M4 9V15M8 6V18M12 3V21M16 7V17M20 10V14',
   radio: 'M3 8H21V21H3ZM5 8 18 2M17 13H19M17 17H19M12 15A3 3 0 1 1 6 15A3 3 0 1 1 12 15', star: 'M12 2 15 8 22 9 17 14 18 22 12 18 6 22 7 14 2 9 9 8Z',
 };
 export function icon(name: string) { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'icon'); const p = document.createElementNS(svg.namespaceURI, 'path'); p.setAttribute('d', paths[name] || paths.info); svg.append(p); return svg; }

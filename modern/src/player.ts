@@ -91,10 +91,10 @@ export class Player {
       video.addEventListener('error', () => { void this.fallback(this.position || resume).catch(notifyError); });
       const skip = (forward: boolean) => el('button', { type: 'button', class: 'button skip-button', label: forward ? 'forward' : 'backward', onclick: () => { void this.seek(this.position + (forward ? 10 : -10)).catch(notifyError); this.showControls(); } }, icon(forward ? 'next' : 'back'), live(() => t('player.skipSeconds', { seconds: (forward ? '+' : '−') + number(10) })));
       const control = (id: string, action: () => unknown, symbol: string) => { const b = button(id, action, symbol, 'icon-button'); createEffect(() => { b.setAttribute('aria-label', t(id)); b.title = t(id); }); return b; };
-      const audio = control('audio', () => this.tracks('audio'), 'volume'), subs = control('subtitles', () => this.tracks('subs'), 'globe');
+      const audio = control('audio', () => this.tracks('audio'), 'audio'), subs = control('subtitles', () => this.tracks('subs'), 'globe');
       const quality = control('quality', () => this.settings(), 'settings'), sources = control('sources', () => this.sources(), 'series');
       const sound = control('player.mute', () => { video.muted = !video.muted; }, 'volume');
-      const updateSound = () => { const id = video.muted ? 'player.unmute' : 'player.mute'; sound.dataset.control = id; sound.setAttribute('aria-label', t(id)); sound.title = t(id); };
+      const updateSound = () => { const id = video.muted ? 'player.unmute' : 'player.mute'; sound.dataset.control = id; sound.setAttribute('aria-label', t(id)); sound.title = t(id); sound.querySelector('svg')?.replaceWith(icon(video.muted ? 'mute' : 'volume')); };
       video.addEventListener('volumechange', updateSound); createEffect(updateSound);
       const casting = control('cast', () => this.cast(), 'cast'), fullscreen = control('fullscreen', () => this.fullscreen(), 'full');
       sources.disabled = true;

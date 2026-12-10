@@ -176,6 +176,7 @@ export class Navigation {
     }).filter(x => x.main > 4).sort((a, b) => a.score - b.score);
     if (direction === 0 && inContent && from.closest('.page-settings .panel') && !sorted[0]?.n.closest('.page-settings .panel:not([hidden])')) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(document.querySelector<HTMLElement>('main .settings-tab.active')); return; }
     if (towardsMenu && inContent && from.closest('.admin-content') && !sorted[0]?.n.closest('.admin-content')) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(Array.from(document.querySelectorAll<HTMLElement>('.admin-nav-link.active,.admin-section-select')).find(n => this.visible(n))); return; }
+    if (player && !sorted[0]) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (sorted[0]) { e.preventDefault(); e.stopImmediatePropagation(); const next = sorted[0].n, nextRow = next.closest<Virtual>('[data-list-id]'); const remembered = nextRow ? this.rowFocus.get(nextRow.dataset.listId!) : undefined; if (direction < 2 && nextRow && nextRow !== row && remembered !== undefined) nextRow.jump?.(remembered); else this.focus(next); }
     else if (towardsMenu && (inContent || from.closest('.topline'))) { e.preventDefault(); e.stopImmediatePropagation(); const active = this.menuTarget(); if (active && this.visible(active)) this.focus(active); }
   }

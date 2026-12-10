@@ -615,3 +615,6 @@ html[data-density=compact] .detail-body { padding-block-start: 104px; }
 }
 @media (min-width: 901px) and (max-height: 700px) { .page-more { padding-block-start: 100px; padding-block-end: 20px; } .page-more .page-heading { margin-block-end: 20px; } }
 @media (min-width: 601px) and (max-width: 900px) { .page-more .feature-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; } .page-more .feature-link { min-height: 48px; padding: 9px 6px; } .page-more .feature-link small { display: none; } }
+
+/* A full player owns the screen: the page behind neither scrolls nor shows its scrollbar. */
+html:has(body.is-playing), body.is-playing { overflow: hidden; overscroll-behavior: none; }
