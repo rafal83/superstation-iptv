@@ -1146,6 +1146,9 @@ route('GET', '/api/item/:k', async (req, res, p, q, ctx) => {
   // Request-scoped text only. Never change household metadata, matches, parental ratings or content-language filters.
   const locale = q.get('locale');
   if (locale && modern.languageList().some(l => l.code === locale)) await localizeMetadata(tmdb, it, out, locale, q.has('season') ? Number(q.get('season')) : undefined).catch(() => {});
+  for (const u of [out.i, out.i2, out.bd, out.poster, ...(out.episodes || []).flatMap((e) => [e.i, e.i2])]) {
+    if (u && typeof u === 'string' && u.startsWith('http:')) { if (imgAllowed.extra.size > 50000) imgAllowed.extra.clear(); imgAllowed.extra.add(u); }
+  }
   return out;
 });
 /** A YouTube video id from what a provider sends as its trailer (an id, or a link to it): '' if neither. */

@@ -151,8 +151,7 @@ export class Player {
   private async playVideo(video: HTMLVideoElement) { try { await video.play(); } catch (error) { if ((error as Error).name === 'NotAllowedError' && !video.muted) { video.muted = true; await video.play().catch(() => this.showControls()); } else this.showControls(); } }
   private canDirect(url?: string, source?: RecordData) {
     if (this.capabilities().routing === 'server' || source?.proxy) return false;
-    const mixed = location.protocol === 'https:' && (!!source?.mixed || (!!url && /^http:/i.test(url)));
-    if (mixed && !(window as any).TvApp) return false;
+    if (location.protocol === 'https:' && (!!source?.mixed || (!!url && /^http:/i.test(url)))) return false;
     return true;
   }
   private async startExternal(start: number, source?: RecordData, signal?: AbortSignal) {

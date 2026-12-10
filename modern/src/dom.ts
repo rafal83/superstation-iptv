@@ -13,6 +13,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<
     else if (name === 'placeholder') createEffect(() => node.setAttribute('placeholder', t(value)));
     else if (name === 'content') node.textContent = String(value ?? '');
     else if (name === 'value' || name === 'checked' || name === 'disabled') (node as any)[name] = value;
+    else if (tag === 'img' && name === 'src' && typeof value === 'string' && typeof location !== 'undefined' && location.protocol === 'https:' && /^http:\/\//i.test(value)) node.setAttribute('src', '/api/img?u=' + encodeURIComponent(value));
     else if (value !== false && value != null) node.setAttribute(name, String(value));
   }
   for (const c of children.flat()) if (c !== undefined && c !== null && c !== false) node.append(c instanceof Node ? c : document.createTextNode(String(c)));

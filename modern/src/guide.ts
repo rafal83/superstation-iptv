@@ -3,6 +3,7 @@ import { api, key } from './api';
 import { el, button, select, live, notifyError } from './dom';
 import { clock, date, number, onLanguage, plural, t } from './i18n';
 import { guideCells, readGuideFilters, writeGuideFilters } from './guide-model';
+import { image } from './virtual';
 import type { Context } from './context';
 import type { Item, RecordData } from './types';
 export function guideScreen(ctx: Context, view: HTMLElement, params: URLSearchParams, openProgramme: (ctx: Context, channel: Item, programme: RecordData) => unknown) {
@@ -47,8 +48,9 @@ export function guideScreen(ctx: Context, view: HTMLElement, params: URLSearchPa
           for (let tick = 0; tick < 6; tick++) { const time = el('span', {}, live(() => clock(start + tick * 1800000))); time.style.insetInlineStart = `${tick / 6 * 100}%`; axis.append(time); }
           grid.append(el('div', { class: 'epg-header', role: 'row' }, el('div', { class: 'epg-channel-heading', text: 'liveTV', role: 'columnheader' }), axis));
           for (const channel of channels.items) {
+            const logo = channel.i ? image(channel.i, 185) : '';
             const channelButton = el('button', { type: 'button', class: 'epg-channel', 'data-focus-id': 'guide-channel-' + channel.k, onclick: () => ctx.player.play(channel) },
-              channel.i ? el('img', { src: channel.i, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : null, el('strong', { content: channel.n }));
+              logo ? el('img', { src: logo, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e: Event) => (e.currentTarget as HTMLElement).remove() }) : null, el('strong', { content: channel.n }));
             const cells = el('div', { class: 'epg-programmes', role: 'cell' });
             const values = guideCells(programmes[channel.k] || [], start, end, (Number(channel.sh) || 0) * 3600000);
             if (!values.length) cells.append(el('span', { class: 'epg-no-programme', text: 'guide.empty' }));

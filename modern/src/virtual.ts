@@ -7,9 +7,10 @@ import { isLive, programmeFeed, programmeInfo } from './programmes';
 import { reducedMotion } from './motion';
 export type Slice = (start: number, length: number) => Promise<Item[]>;
 export interface ListOptions { id: string; total: number; slice: Slice; open: (item: Item) => void; horizontal?: boolean; progress?: Record<string, any>; channel?: boolean; imageWidth?: number }
-export function image(url: string, width: number) {
+export function image(url: string, width = 342, pageProtocol = typeof location !== 'undefined' ? location.protocol : 'http:') {
   if (!url || !/^(https?:|\/api\/|\/brand-icon|\/icon)/.test(url)) return '';
-  if (/image\.tmdb\.org/.test(url)) return url.replace(/\/w\d+\//, `/w${width <= 185 ? 185 : width <= 342 ? 342 : 780}/`);
+  if (/image\.tmdb\.org/.test(url)) return url.replace(/^http:/i, 'https:').replace(/\/w\d+\//, `/w${width <= 185 ? 185 : width <= 342 ? 342 : 780}/`);
+  if (pageProtocol === 'https:' && /^http:\/\//i.test(url)) return '/api/img?u=' + encodeURIComponent(url);
   return url;
 }
 export function card(item: Item, index: number, options: ListOptions, programmes?: ReturnType<typeof programmeFeed>) {
