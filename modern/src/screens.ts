@@ -1,4 +1,4 @@
-import { createEffect, onCleanup } from 'solid-js';
+import { createEffect, getOwner, onCleanup, runWithOwner } from 'solid-js';
 import { api, key, cookie, setCookie } from './api';
 import { el, button, link, tr, live, field, select, modal, confirm, prompt, notice, notifyError, icon } from './dom';
 import { t, plural, locale, date, clock, duration, number, changeLanguage, languages, onLanguage, message } from './i18n';
@@ -15,22 +15,27 @@ import { featuredCarousel } from './featured-carousel';
 import { heroPreview } from './hero-preview';
 import { guideScreen } from './guide';
 import { openTrailer } from './trailer-player';
+import { titleArt } from './artwork';
 import { readBrowseState, writeBrowseState } from './browse-state';
+import { homeRows, isAutomatic, rowName } from './home-list';
+import { editHomeRow, homeRowsLink, homeRowsScreen, rowQuery } from './home-rows';
 import { collectionKeys, readCollection, writeCollection } from './collections';
 export function heading(id: string, extra?: HTMLElement) { return el('header', { class: 'page-heading' }, el('div', {}, el('h1', { text: id })), extra); }
 function empty() { return el('div', { class: 'empty' }, el('h2', { text: 'empty' }), el('p', { text: 'empty.help' })); }
-function row(ctx: Context, target: HTMLElement, id: string, items: Item[], title?: string) {
+function row(ctx: Context, target: HTMLElement, id: string, items: Item[], title: () => string) {
   if (!items.length) return;
-  const heading = title ? el('h2', { content: title }) : el('h2', { text: id }); heading.id = 'row-' + id;
+  const heading = live(title, 'h2'); heading.id = 'row-' + id;
   const section = el('section', { class: 'media-row', 'aria-labelledby': heading.id });
-  const list = virtualList({ id, total: items.length, horizontal: true, slice: async (start, length) => items.slice(start, start + length), open: ctx.open, progress: ctx.data.progress, channel: items[0].t === 'live' || items[0].t === 'radio' });
+  const list = virtualList({ id, total: items.length, horizontal: true, slice: async (start, length) => items.slice(start, start + length), open: ctx.open, progress: ctx.data.progress, wide: true, channel: items[0].t === 'live' || items[0].t === 'radio' });
   const move = (direction: number) => list.page(direction);
   section.append(el('header', { class: 'row-heading' }, heading, el('div', { class: 'row-paging' }, button('previous', () => move(-1), 'back', 'icon-button'), button('next', () => move(1), 'next', 'icon-button'))), list); target.append(section);
 }
 export async function home(ctx: Context, view: HTMLElement) {
   const data = ctx.personal.read(), exclude = excludedKeys(data), excluded = new Set(exclude);
-  const [movies, shows, channels, recs, resumed] = await Promise.all([
-    ctx.catalog.query({ type: 'movie', limit: 32, sort: 'rating', exclude }), ctx.catalog.query({ type: 'show', limit: 24, exclude }), ctx.catalog.query({ type: 'live', limit: 32 }),
+  const lists = homeRows(data);
+  const [movies, shows, channels, lines, recs, resumed] = await Promise.all([
+    ctx.catalog.query({ type: 'movie', limit: 6, sort: 'rating', exclude }), ctx.catalog.query({ type: 'show', limit: 6, exclude }), ctx.catalog.query({ type: 'live', limit: 1 }),
+    Promise.all(lists.map(list => isAutomatic(list) ? undefined : rowQuery(ctx, list, exclude, 60))),
     api('/api/recs', undefined, 'GET', ctx.signal).catch(() => ({ top: [], rows: [] })),
     ctx.catalog.get(Object.entries(data.progress || {}).filter(([k, p]: any) => p.p > 30 && p.d > p.p + 30 && !p.w && !isSeen(data, { k }) && !(p.sk && data.seen?.[p.sk] === true)).sort((a: any, b: any) => b[1].at - a[1].at).slice(0, 40).map(([k]) => k))]);
   const top = await ctx.catalog.get((recs.top || []).map((x: any) => typeof x === 'string' ? x : x.k).filter((k: string) => k && !excluded.has(k)));
@@ -43,8 +48,9 @@ export async function home(ctx: Context, view: HTMLElement) {
       view.append(featuredCarousel(ctx, candidates.slice(0, 6)));
     } else view.append(heading('home'));
     const rows = el('div', { class: 'home-rows' }); view.append(rows);
-    row(ctx, rows, 'continueWatching', resumed); row(ctx, rows, 'recommended', top); row(ctx, rows, 'onNow', channels.items); row(ctx, rows, 'topMovies', movies.items); row(ctx, rows, 'newSeries', shows.items);
+    lists.forEach((list, i) => row(ctx, rows, list.id, lines[i]?.items || (list.id === 'continueWatching' ? resumed : top), () => rowName(list, t)));
     if (!featured && !channels.items.length) { view.append(empty()); if (ctx.me.admin) view.append(link('providers.add', '#/admin/providers', 'list', 'button primary')); }
+    else view.append(homeRowsLink());
   });
 }
 export function browse(ctx: Context, view: HTMLElement, kind: string, params: URLSearchParams) {
@@ -55,7 +61,7 @@ export function browse(ctx: Context, view: HTMLElement, kind: string, params: UR
   const search = el('input', { class: 'input search-input', type: 'search', label: 'search', placeholder: 'search.placeholder', value: params.has('q') ? params.get('q') || '' : saved.search, autocomplete: 'off' });
   const clearSearch = button('search.clear', () => { search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true })); search.focus(); }, 'close', 'icon-button search-clear'); clearSearch.hidden = !search.value;
   search.addEventListener('input', () => { clearSearch.hidden = !search.value; });
-  const tools = el('div', { class: 'filters catalog-filters' + (kind === 'live' ? ' has-favourites' : '') }, el('div', { class: 'search-field' }, search, clearSearch)), host = el('div'); view.append(heading(kind), tools, host);
+  const tools = el('div', { class: 'filters catalog-filters' + (kind === 'live' ? ' has-favourites' : '') + (['movies', 'series', 'live'].includes(kind) ? ' for-home' : '') }, el('div', { class: 'search-field' }, search, clearSearch)), host = el('div'); view.append(heading(kind), tools, host);
   if (kind === 'mine') {
     writeCollection(ctx.me.id, collection);
     const choose = (source = collection.source, media = collection.type) => { writeCollection(ctx.me.id, { source, type: media }); ctx.go(`mine?collection=${source}&type=${media}`); };
@@ -68,9 +74,10 @@ export function browse(ctx: Context, view: HTMLElement, kind: string, params: UR
   let group = saved.group, sort = saved.sort, favourites = kind === 'live' && saved.favourites === true, ticket = 0, timeout: ReturnType<typeof setTimeout>, disposeList: (() => void) | undefined;
   let latestLoad: Promise<void> | undefined;
   const groups = select('category', [{ value: '', label: 'allCategories' }], '', value => { group = value; return load(); }); tools.append(groups);
-  tools.append(select('sort', [{ value: 'new', label: 'sort.new' }, { value: 'az', label: 'sort.az' }, { value: 'rating', label: 'sort.rating' }], sort, v => { sort = v; return load(); }));
+  tools.append(select('sort', [{ value: 'new', label: 'sort.new' }, ...(type === 'movie' || type === 'show' ? [{ value: 'year', label: 'sort.year' }] : []), { value: 'az', label: 'sort.az' }, { value: 'rating', label: 'sort.rating' }], sort, v => { sort = v; return load(); }));
   const onlyFavourites = kind === 'live' ? button('catalog.favourites', () => { favourites = !favourites; return load(); }, 'heart', 'catalog-favourites') : undefined;
   if (onlyFavourites) tools.append(onlyFavourites);
+  if (['movies', 'series', 'live'].includes(kind)) tools.append(button('homeRows.addThis', () => editHomeRow(ctx, { t: type, g: group, sort }), 'home', 'catalog-to-home'));
   function load(): Promise<void> { const job = loadResult(); latestLoad = job; return job; }
   async function loadResult(): Promise<void> {
     writeBrowseState(ctx.me.id, statePage, { group, sort, search: search.value, favourites });
@@ -94,58 +101,96 @@ export function browse(ctx: Context, view: HTMLElement, kind: string, params: UR
   onCleanup(() => { ticket++; clearTimeout(timeout); disposeList?.(); off(); offLang(); });
   return load();
 }
+/** A title's sections below its banner. One is shown at a time, so a long series never buries what comes after it. */
+function sections(view: HTMLElement) {
+  const tabs = el('div', { class: 'detail-tabs', role: 'tablist' }), host = el('div', { class: 'detail-sections' }), all: { tab: HTMLElement; panel: HTMLElement }[] = [];
+  view.append(tabs, host);
+  const select = (panel: HTMLElement) => { for (const x of all) { const on = x.panel === panel; x.panel.hidden = !on; x.tab.classList.toggle('active', on); x.tab.setAttribute('aria-selected', String(on)); } };
+  return {
+    select,
+    add(id: string, ...children: HTMLElement[]) {
+      const panel = el('section', { class: 'detail-section', role: 'tabpanel', id: 'section-' + id, 'aria-labelledby': 'tab-' + id }, ...children);
+      const tab = el('button', { type: 'button', class: 'detail-tab', role: 'tab', id: 'tab-' + id, 'aria-controls': panel.id, text: id, onclick: () => select(panel) });
+      all.push({ tab, panel }); tabs.append(tab); host.append(panel); if (all.length === 1) select(panel); else select(all.find(x => !x.panel.hidden)!.panel);
+      return panel;
+    },
+    remove(panel: HTMLElement) {
+      const x = all.find(x => x.panel === panel); if (!x) return;
+      const focused = document.activeElement === x.tab, shown = !panel.hidden; all.splice(all.indexOf(x), 1); x.tab.remove(); panel.remove();
+      if (shown && all[0]) select(all[0].panel); if (focused) all[0]?.tab.focus({ preventScroll: true });
+    },
+  };
+}
 export async function title(ctx: Context, view: HTMLElement, id: string) {
   const item = await ctx.catalog.detail(id, ctx.signal);
   ctx.mount(() => {
-    view.replaceChildren(); const titleText = el('h1', { content: item.localizedTitle || item.n }), plot = el('p', { class: 'detail-plot', content: item.plot || '' });
-    const art = el('div', { class: 'detail-art' }); const artwork = image(item.bd || item.i || '', 1280); if (artwork) art.style.backgroundImage = `url(${JSON.stringify(artwork)})`;
-    const detail = el('section', { class: 'detail' }, art, el('div', { class: 'detail-shade' }), el('header', { class: 'detail-header' }, button('back', () => history.back(), 'back', 'glass')), el('div', { class: 'detail-body' }, titleText,
-      mediaFacts(item), item.gn?.length ? el('span', { class: 'detail-genres', content: item.gn.join(' · ') }) : null, plot));
+    view.replaceChildren(); const owner = getOwner(), film = item.t === 'movie' || item.t === 'show';
+    const titleText = el('h1'), setTitle = titleArt(titleText, item), plot = el('p', { class: 'detail-plot', content: item.plot || '' }), fullPlot = el('p', { content: item.plot || '' }); setTitle(item.localizedTitle || item.n);
+    let facts = mediaFacts(item, true);
+    const art = el('div', { class: 'detail-art' + (isLive(item) ? ' channel-art' : '') }); const artwork = image(item.bd || item.i || '', 1280); if (artwork) art.style.backgroundImage = `url(${JSON.stringify(artwork)})`;
+    const body = el('div', { class: 'detail-body' }, titleText, facts, plot);
+    const detail = el('section', { class: 'detail' }, art, el('div', { class: 'detail-shade' }), el('header', { class: 'detail-header' }, button('back', () => history.back(), 'back', 'round')), body);
     view.append(detail);
     const first = item.t === 'show' ? item.episodes?.find(e => !ctx.data.progress?.[e.k]?.w) || item.episodes?.[0] : item;
     let promoted = false;
     const watch = () => { if (!first) return; promoted = true; if (ctx.player.previewing && ctx.player.item?.k === first.k) ctx.player.promote(); else return ctx.player.play(first); };
+    const started = !!(first && ctx.data.progress?.[first.k]?.p);
+    const play = first ? button(isLive(first) ? 'watchLive' : started ? 'resume' : 'play', watch, 'play', 'primary') : null;
+    if (play && first && item.t === 'show' && first.s && first.e) play.lastElementChild!.replaceWith(live(() => t(started ? 'episode.resume' : 'episode.play', { s: number(first.s!), n: number(first.e!) })));
     // Providers often omit the trailer; the server may still find one, which the background preview looks up.
-    const trailer = button('trailer', () => openTrailer(ctx, item), 'play', 'glass'); trailer.hidden = !item.tr;
-    const actions = el('div', { class: 'actions' }, first ? button(isLive(first) ? 'watchLive' : ctx.data.progress?.[first.k]?.p ? 'resume' : 'play', watch, 'play', 'primary') : null,
-      listButton(ctx, item), ratingButton(ctx, item, 1), ratingButton(ctx, item, -1),
-      item.t === 'movie' || item.t === 'show' ? seenButton(ctx, item) : null,
-      first ? queueButton(ctx, first) : null,
-      first ? button('watchParty', async () => { const party = await api('/api/party', { k: first.k, n: first.n, t: first.t, i: first.i }); ctx.go(`party/${party.id}`); }, 'chat', 'glass') : null,
-      trailer);
-    detail.querySelector('.detail-body')!.append(actions);
-    if (isLive(item)) { const feed = programmeFeed(ctx.signal); feed.watch([item]); detail.querySelector('.detail-body')!.insertBefore(programmeInfo(item, () => feed.current(item)), plot); }
+    const trailer = button('trailer', () => openTrailer(ctx, item), 'clip', 'round'); trailer.hidden = !item.tr;
+    // What is used now and then waits one step away, with its words, so the banner keeps a single row.
+    const options = () => modal('title.options', (box, close) => {
+      box.classList.add('option-list');
+      if (item.t === 'show') box.append(followButton(ctx, item));
+      if (first) box.append(queueButton(ctx, first), button('watchParty', async () => { const party = await api('/api/party', { k: first.k, n: first.n, t: first.t, i: first.i }); close(); ctx.go(`party/${party.id}`); }, 'chat', 'block'));
+      if (first && !isLive(first) && ctx.settings.allowDownloads) box.append(link('download', `/api/download/${key(first.k)}`, 'download', 'button block'), button('download.offline', () => { close(); return saveDownload(first); }, 'download', 'block'));
+    });
+    body.append(el('div', { class: 'actions' }, play, trailer, listButton(ctx, item), ratingButton(ctx, item, 1), ratingButton(ctx, item, -1),
+      film ? seenButton(ctx, item) : null,
+      isLive(item) ? button('recordNow', () => api('/api/dvr/now', { k: item.k }).then(() => notice('recording.scheduled')), 'record', 'round') : null,
+      first || item.t === 'show' ? button('title.options', options, 'dots', 'round') : null));
+    if (isLive(item)) { const feed = programmeFeed(ctx.signal); feed.watch([item]); body.insertBefore(programmeInfo(item, () => feed.current(item)), plot); }
     if (item.t === 'live') {
       const start = () => { if (!item.lk && !promoted && !document.hidden && !ctx.signal.aborted && (!ctx.player.item || ctx.player.previewing)) void ctx.player.play(item, { preview: true, host: art }); };
       const timer = setTimeout(start, 450);
       const visibility = () => { if (ctx.player.previewing && ctx.player.item?.k === item.k && document.hidden) void ctx.player.stop(); else if (!document.hidden) start(); };
       document.addEventListener('visibilitychange', visibility);
       onCleanup(() => { clearTimeout(timer); document.removeEventListener('visibilitychange', visibility); if (ctx.player.previewing && ctx.player.item?.k === item.k) void ctx.player.stop(); });
-    } else if (item.t === 'movie' || item.t === 'show') heroPreview(ctx, detail, item, () => { trailer.hidden = false; });
-    const secondary = el('div', { class: 'detail-extra' }); view.append(secondary); let updateEpisodes: ((items: Item[]) => void) | undefined; let selectedSeason: number | undefined;
-    if (item.cast) secondary.append(field('castMembers', el('p', { content: item.cast }))); if (item.dir) secondary.append(field('director', el('p', { content: item.dir })));
-    if (item.t === 'show' && item.episodes?.length) {
-      const eps = item.episodes, seasons = [...new Set(eps.map(e => e.s || 1))];
-      const episodes = el('div', { class: 'episodes' });
-      const draw = (s: number) => { episodes.replaceChildren(); for (const ep of eps.filter(e => (e.s || 1) === s)) episodes.append(el('button', { class: 'episode', onclick: () => ctx.player.play(ep) }, ep.i ? el('img', { src: image(ep.i, 342), alt: '', loading: 'lazy' }) : null, el('div', {}, live(() => t('episode.number', { n: number(ep.e || 1) })), el('h3', { content: ep.et || ep.n }), el('p', { content: ep.plot || '' }), live(() => ep.d ? duration(ep.d) : '')))); };
-      selectedSeason = seasons[0];
-      const merge = (items: Item[]) => { const byKey = new Map(items.map(e => [e.k, e])); for (const ep of eps) { const updated = byKey.get(ep.k); if (updated) Object.assign(ep, updated); } };
-      updateEpisodes = items => { merge(items); draw(selectedSeason!); };
-      secondary.append(field('season', select('season', seasons.map(s => ({ value: String(s), text: () => t('season.number', { n: number(s) }) })), String(seasons[0]), async v => { selectedSeason = Number(v); draw(selectedSeason); const d = await ctx.catalog.detail(id, undefined, selectedSeason); ctx.mount(() => { merge(d.episodes || []); draw(selectedSeason!); }); })), episodes); draw(seasons[0]);
-    }
-    if (item.t === 'show') secondary.append(followButton(ctx, item));
-    if (first && !isLive(first) && ctx.settings.allowDownloads) secondary.append(link('download', `/api/download/${key(first.k)}`, 'download', 'button'), button('download.offline', () => saveDownload(first), 'download'));
-    const refresh = () => { ctx.catalog.details.clear(); const language = locale(); void ctx.catalog.detail(id, undefined, selectedSeason).then(d => ctx.mount(() => { if (view.isConnected && language === locale()) { titleText.textContent = d.localizedTitle || d.n; plot.textContent = d.plot || ''; updateEpisodes?.(d.episodes || []); const img = image(d.bd || d.i || '', 1280); if (img) art.style.backgroundImage = `url(${JSON.stringify(img)})`; } })).catch(notifyError); }; onCleanup(onLanguage(refresh));
-    if (item.t === 'live' || item.t === 'radio') secondary.append(button('recordNow', () => api('/api/dvr/now', { k: item.k }).then(() => notice('recording.scheduled')), 'record'));
-    if (item.t === 'movie' || item.t === 'show') {
+    } else if (film) heroPreview(ctx, detail, item, () => { trailer.hidden = false; });
+    let updateEpisodes: ((items: Item[]) => void) | undefined, selectedSeason: number | undefined;
+    if (film) {
+      const parts = sections(view);
+      if (item.t === 'show' && item.episodes?.length) {
+        const eps = item.episodes, seasons = [...new Set(eps.map(e => e.s || 1))], episodes = el('div', { class: 'episodes' });
+        const draw = (s: number) => { episodes.replaceChildren(); for (const ep of eps.filter(e => (e.s || 1) === s)) {
+          const p = ctx.data.progress?.[ep.k], seen = !!p?.w, fraction = seen ? 1 : p?.p && p?.d ? p.p / p.d : 0;
+          episodes.append(el('button', { type: 'button', class: 'episode', 'data-focus-id': ep.k, 'aria-label': `${ep.e ? ep.e + '. ' : ''}${ep.et || ep.n}`, onclick: () => ctx.player.play(ep) },
+            el('div', { class: 'episode-art' }, ep.i ? el('img', { src: image(ep.i, 500), alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }) : icon('play'), fraction ? el('progress', { max: 1, value: fraction }) : null),
+            el('h3', { content: `${ep.e ? ep.e + '. ' : ''}${ep.et || ep.n}` }), ep.plot ? el('p', { content: ep.plot }) : null,
+            live(() => [ep.d ? duration(ep.d) : '', ep.air ? date(Date.parse(ep.air)) : ''].filter(Boolean).join(' · '))));
+        } };
+        selectedSeason = first?.s && seasons.includes(first.s) ? first.s : seasons[0];
+        const merge = (items: Item[]) => { const byKey = new Map(items.map(e => [e.k, e])); for (const ep of eps) { const updated = byKey.get(ep.k); if (updated) Object.assign(ep, updated); } };
+        updateEpisodes = items => { merge(items); draw(selectedSeason!); };
+        const load = async (s: number) => { selectedSeason = s; draw(s); const d = await ctx.catalog.detail(id, undefined, s); if (selectedSeason === s) ctx.mount(() => { merge(d.episodes || []); draw(s); }); };
+        const choice = select('season', seasons.map(s => ({ value: String(s), text: () => t('season.number', { n: number(s) }) })), String(selectedSeason), v => load(Number(v))); choice.classList.add('season-select'); choice.hidden = seasons.length < 2;
+        parts.add('episodes', choice, episodes); draw(selectedSeason);
+        // Only the first season arrives in the viewer's language; the one being watched asks for its own.
+        if (selectedSeason !== seasons[0]) void load(selectedSeason).catch(() => {});
+      }
       // Recommendations must never delay the sheet or move its initial Play focus.
-      const related = el('div'); view.append(related);
+      const related = parts.add('relatedTitles', el('div', { class: 'loading', role: 'status', text: 'loading' }));
       void api<{ items: Item[] }>(`/api/modern/related/${key(item.k)}`, undefined, 'GET', ctx.signal)
         .then(({ items }) => ctx.mount(() => {
-          const excluded = new Set(excludedKeys(ctx.personal.read()));
-          row(ctx, related, 'relatedTitles', items.filter(i => i.k !== item.k && !excluded.has(i.k)));
-        })).catch(() => { /* An optional discovery row must not interrupt playback or the sheet. */ });
+          const excluded = new Set(excludedKeys(ctx.personal.read())), shown = items.filter(i => i.k !== item.k && !excluded.has(i.k));
+          if (!shown.length) { parts.remove(related); return; }
+          related.replaceChildren(virtualList({ id: 'relatedTitles', total: shown.length, wide: true, slice: async (start, length) => shown.slice(start, start + length), open: ctx.open, progress: ctx.data.progress }));
+        })).catch(error => { if (error?.name !== 'AbortError') ctx.mount(() => parts.remove(related)); });
+      const entry = (label: string, value?: string) => value ? el('div', {}, el('dt', { text: label }), el('dd', { content: value })) : null;
+      parts.add('details', fullPlot, el('dl', { class: 'detail-list' }, entry('castMembers', item.cast), entry('director', item.dir), entry('genres', item.gn?.join(', '))));
     }
+    const refresh = () => { ctx.catalog.details.clear(); const language = locale(); void ctx.catalog.detail(id, undefined, selectedSeason).then(d => ctx.mount(() => { if (view.isConnected && language === locale()) { setTitle(d.localizedTitle || d.n); plot.textContent = fullPlot.textContent = d.plot || ''; runWithOwner(owner, () => { const next = mediaFacts(d, true); facts.replaceWith(next); facts = next; }); updateEpisodes?.(d.episodes || []); const img = image(d.bd || d.i || '', 1280); if (img) art.style.backgroundImage = `url(${JSON.stringify(img)})`; } })).catch(notifyError); }; onCleanup(onLanguage(refresh));
   });
 }
 export function guide(ctx: Context, view: HTMLElement, params: URLSearchParams) { return guideScreen(ctx, view, params, programActions); }
@@ -269,7 +314,7 @@ export function more(ctx: Context, view: HTMLElement) {
   view.append(heading('more'));
   const groups: { title: string; links: [string, string, string, string][] }[] = [
     { title: 'more.watch', links: [['guide', 'guide', 'guide', 'more.guide'], ['radio', 'radio', 'radio', 'more.radio'], ['multiview', 'multiview', 'grid', 'more.multiview'], ['onlater', 'onlater', 'live', 'more.onlater']] },
-    { title: 'more.library', links: [['recordings', 'recordings', 'record', 'more.recordings'], ['downloads', 'downloads', 'download', 'more.downloads'], ['queue', 'queue', 'series', 'more.queue'], ['history', 'history', 'guide', 'more.history'], ['bookmarks', 'bookmarks', 'list', 'more.bookmarks'], ['wishlist', 'wishlist', 'star', 'more.wishlist']] },
+    { title: 'more.library', links: [['recordings', 'recordings', 'record', 'more.recordings'], ['downloads', 'downloads', 'download', 'more.downloads'], ['queue', 'queue', 'series', 'more.queue'], ['history', 'history', 'guide', 'more.history'], ['bookmarks', 'bookmarks', 'list', 'more.bookmarks'], ['wishlist', 'wishlist', 'star', 'more.wishlist'], ['homeRows', 'homeRows', 'home', 'more.homeRows']] },
     { title: 'more.household', links: [['messages', 'messages', 'chat', 'more.messages'], ['parties', 'parties', 'user', 'more.parties'], ['sharedLists', 'sharedLists', 'list', 'more.sharedLists'], ['remote', 'remote', 'cast', 'more.remote'], ['sports', 'sports', 'star', 'more.sports']] },
     { title: 'more.account', links: [['settings?section=profile', 'profile', 'user', 'more.profile'], ['viewing', 'viewing', 'info', 'more.viewing'], ['alerts', 'alerts', 'bell', 'more.alerts'], ...(ctx.me.admin || ctx.me.manager ? [['admin', 'admin', 'settings', 'more.admin']] as [string, string, string, string][] : [])] },
   ];
@@ -282,7 +327,7 @@ export function more(ctx: Context, view: HTMLElement) {
   view.append(columns);
 }
 export const screens: Record<string, (ctx: Context, view: HTMLElement, args: string[], params: URLSearchParams) => unknown> = {
-  home, movies: (c, v, _, p) => browse(c, v, 'movies', p), series: (c, v, _, p) => browse(c, v, 'series', p), live: (c, v, _, p) => browse(c, v, 'live', p), radio: (c, v, _, p) => browse(c, v, 'radio', p), search: (c, v, _, p) => browse(c, v, 'search', p), mine: (c, v, _, p) => browse(c, v, 'mine', p),
+  home, homeRows: (c, v) => homeRowsScreen(c, v), movies: (c, v, _, p) => browse(c, v, 'movies', p), series: (c, v, _, p) => browse(c, v, 'series', p), live: (c, v, _, p) => browse(c, v, 'live', p), radio: (c, v, _, p) => browse(c, v, 'radio', p), search: (c, v, _, p) => browse(c, v, 'search', p), mine: (c, v, _, p) => browse(c, v, 'mine', p),
   title: (c, v, a) => title(c, v, a[0]), channel: (c, v, a) => title(c, v, a[0]), guide: (c, v, _, p) => guide(c, v, p), recordings, remote,
   messages: (c, v, a) => social(c, v, 'messages', a[0]), parties: (c, v) => social(c, v, 'parties'), party: (c, v, a) => party(c, v, a[0]), sharedLists: (c, v) => social(c, v, 'sharedLists'),
   history: (c, v) => library(c, v, 'history'), queue: (c, v) => library(c, v, 'queue'), wishlist: (c, v) => library(c, v, 'wishlist'), alerts: (c, v) => library(c, v, 'alerts'), viewing: (c, v) => library(c, v, 'viewing'), bookmarks: (c, v) => library(c, v, 'bookmarks'), onlater: (c, v) => library(c, v, 'onlater'),

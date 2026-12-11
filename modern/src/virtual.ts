@@ -5,24 +5,27 @@ import type { Item } from './types';
 import { mediaFacts } from './media-facts';
 import { isLive, programmeFeed, programmeInfo } from './programmes';
 import { reducedMotion } from './motion';
+import { landscapeArt } from './artwork';
 export type Slice = (start: number, length: number) => Promise<Item[]>;
-export interface ListOptions { id: string; total: number; slice: Slice; open: (item: Item) => void; horizontal?: boolean; progress?: Record<string, any>; channel?: boolean; imageWidth?: number }
+export interface ListOptions { id: string; total: number; slice: Slice; open: (item: Item) => void; horizontal?: boolean; progress?: Record<string, any>; channel?: boolean; wide?: boolean; imageWidth?: number }
 export function image(url: string, width = 342, pageProtocol = typeof location !== 'undefined' ? location.protocol : 'http:') {
   if (!url || !/^(https?:|\/api\/|\/brand-icon|\/icon)/.test(url)) return '';
-  if (/image\.tmdb\.org/.test(url)) return url.replace(/^http:/i, 'https:').replace(/\/w\d+\//, `/w${width <= 185 ? 185 : width <= 342 ? 342 : 780}/`);
+  if (/image\.tmdb\.org/.test(url)) return url.replace(/^http:/i, 'https:').replace(/\/w\d+\//, `/w${[185, 342, 500, 780].find(size => width <= size) || 1280}/`);
   if (pageProtocol === 'https:' && /^http:\/\//i.test(url)) return '/api/img?u=' + encodeURIComponent(url);
   return url;
 }
 export function card(item: Item, index: number, options: ListOptions, programmes?: ReturnType<typeof programmeFeed>) {
-  const a = el('button', { type: 'button', class: 'poster' + (options.channel ? ' channel' : ''), 'data-index': index, 'data-focus-id': item.k, onclick: () => options.open(item) });
+  const a = el('button', { type: 'button', class: 'poster' + (options.channel ? ' channel' : options.wide ? ' wide' : ''), 'data-index': index, 'data-focus-id': item.k, onclick: () => options.open(item) });
   const art = el('div', { class: 'poster-art' });
-  if (item.i) { const img = el('img', { src: image(item.i, Math.min(342, Math.round((options.imageWidth || 185) * Math.min(window.devicePixelRatio || 1, 2)))), alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }); img.onerror = () => { img.remove(); art.classList.add('missing'); }; art.append(img); }
+  if (options.wide && !options.channel) landscapeArt(art, item, url => image(url, Math.round((options.imageWidth || 300) * Math.min(window.devicePixelRatio || 1, 2))));
+  else if (item.i) { const img = el('img', { src: image(item.i, Math.min(342, Math.round((options.imageWidth || 185) * Math.min(window.devicePixelRatio || 1, 2)))), alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }); img.onerror = () => { img.remove(); art.classList.add('missing'); }; art.append(img); }
   else art.classList.add('missing');
-  art.append(el('span', { class: 'poster-initial', content: item.n.slice(0, 1) }));
+  if (!options.wide || options.channel) art.append(el('span', { class: 'poster-initial', content: item.n.slice(0, 1) }));
   const p = options.progress?.[item.k]; if (!isLive(item) && p?.p && p?.d) { const progress = el('progress', { max: 1, value: p.p / p.d }); art.append(progress); }
-  const meta = el('div', { class: 'poster-meta' }, el('strong', { content: item.n }), mediaFacts(item));
+  a.setAttribute('aria-label', item.n); a.append(art); if (options.wide && !options.channel) return a;
+  const meta = el('div', { class: 'poster-meta' }, el('strong', { content: item.n }), isLive(item) && programmes ? null : mediaFacts(item));
   if (isLive(item) && programmes) meta.append(programmeInfo(item, () => programmes.current(item)));
-  a.setAttribute('aria-label', item.n); a.append(art, meta); return a;
+  a.append(meta); return a;
 }
 // A list owns a small, replaceable window of cards. Both axes have a bounded DOM and disposed reactive owners.
 export function virtualList(options: ListOptions) {
@@ -38,12 +41,13 @@ export function virtualList(options: ListOptions) {
   const stopSlide = () => { cancelAnimationFrame(slide); slide = 0; host.classList.remove('is-paging'); };
   const rtl = () => document.documentElement.dir === 'rtl';
   function measure() {
-    const styles = getComputedStyle(host), desiredWidth = parseFloat(styles.getPropertyValue('--poster-width')) || 190;
+    const styles = getComputedStyle(host), desiredWidth = parseFloat(styles.getPropertyValue(options.wide ? '--wide-width' : '--poster-width')) || 190;
     columns = horizontal ? 1 : Math.max(2, Math.floor(host.clientWidth / desiredWidth));
     host.columns = columns;
     cellWidth = horizontal ? desiredWidth : host.clientWidth / columns;
-    const metaHeight = parseFloat(styles.getPropertyValue(options.channel ? '--channel-meta-height' : '--poster-meta-height')) || (options.channel ? 146 : 126);
-    cellHeight = (cellWidth - 20) * (options.channel ? 9 / 16 : 3 / 2) + metaHeight;
+    const bare = options.wide && !options.channel, metaHeight = bare ? 8 : parseFloat(styles.getPropertyValue(options.channel ? '--channel-meta-height' : '--poster-meta-height')) || (options.channel ? 122 : 126);
+    cellHeight = (cellWidth - 20) * (options.channel || bare ? 9 / 16 : 3 / 2) + metaHeight;
+    if (horizontal) host.parentElement?.classList.toggle('fits', options.total * cellWidth <= host.clientWidth + 18);
     surface.style.width = horizontal ? `${options.total * cellWidth}px` : '100%';
     surface.style.height = horizontal ? `${cellHeight}px` : `${Math.ceil(options.total / columns) * cellHeight}px`;
   }

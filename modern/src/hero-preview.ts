@@ -5,6 +5,8 @@ import { locale, onLanguage, t } from './i18n';
 import type { Context } from './context';
 import type { Item } from './types';
 import { youtubeAPI, youtubeEmbed } from './youtube';
+// Crops YouTube's title overlay and most trailers' own black bars out of the frame.
+const ZOOM = 1.34;
 // Only the featured title gets a player; sound is requested unless the viewer muted it.
 export function heroPreview(ctx: Context, hero: HTMLElement, featured: Item, found?: () => void) {
   if (ctx.settings.off?.trailers) return;
@@ -54,7 +56,7 @@ export function heroPreview(ctx: Context, hero: HTMLElement, featured: Item, fou
   media.addEventListener?.('change', changeMotion);
   createEffect(() => { ctx.personal.read().prefs; changeMotion(); });
   createEffect(() => { const active = playing(); toggle.replaceChildren(icon(active ? 'pause' : 'play'), live(() => t(active ? 'hero.preview.pause' : 'hero.preview.play'))); toggle.lastElementChild!.classList.add('sr-only'); toggle.setAttribute('aria-pressed', String(active)); sound.setAttribute('aria-label', t(muted() ? 'hero.preview.unmute' : 'hero.preview.mute')); sound.setAttribute('aria-pressed', String(!muted())); sound.hidden = !active; });
-  const resize = () => { const rect = hero.getBoundingClientRect(); layer.style.setProperty('--preview-width', `${Math.max(rect.width, rect.height * 16 / 9)}px`); layer.style.setProperty('--preview-height', `${Math.max(rect.height, rect.width * 9 / 16)}px`); };
+  const resize = () => { const rect = layer.getBoundingClientRect(); layer.style.setProperty('--preview-width', `${Math.max(rect.width, rect.height * 16 / 9) * ZOOM}px`); layer.style.setProperty('--preview-height', `${Math.max(rect.height, rect.width * 9 / 16) * ZOOM}px`); };
   const sizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : undefined; sizeObserver?.observe(hero); resize();
   const offLanguage = onLanguage(() => { void find(); }); void find();
   onCleanup(() => { stopped = true; clearTimeout(autoTimer); destroy(); observer?.disconnect(); sizeObserver?.disconnect(); overlays.disconnect(); offLanguage(); media.removeEventListener?.('change', changeMotion); document.removeEventListener('visibilitychange', visibility); });

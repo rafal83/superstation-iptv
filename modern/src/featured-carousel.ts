@@ -3,6 +3,7 @@ import { button, el, live } from './dom';
 import { number, onLanguage, locale, t } from './i18n';
 import { image } from './virtual';
 import { mediaFacts } from './media-facts';
+import { artwork, titleArt } from './artwork';
 import { listButton } from './personal-actions';
 import { heroPreview } from './hero-preview';
 import { reducedMotion } from './motion';
@@ -10,25 +11,27 @@ import type { Context } from './context';
 import type { Item } from './types';
 export function featuredCarousel(ctx: Context, items: Item[]) {
   const owner = getOwner(), [selected, setSelected] = createSignal(0);
-  const stage = el('div', { class: 'featured-stage' }), host = el('section', { class: 'featured-carousel', label: 'featured.choose', role: 'region', tabindex: 0, 'data-focus-id': 'featured-carousel', 'aria-describedby': 'featured-status featured-hint' }, stage) as HTMLElement & { step: (direction: number) => void };
+  const stage = el('div', { class: 'featured-stage' }), host = el('section', { class: 'featured-carousel', label: 'featured.choose', role: 'region', tabindex: 0, 'data-focus-id': 'featured-carousel', 'aria-describedby': 'featured-status featured-hint' }, stage) as HTMLElement & { step: (direction: number, wrap?: boolean) => boolean };
   let release: (() => void) | undefined, animation: Animation | undefined;
   function show(index: number, direction = 0) {
     const next = (index + items.length) % items.length, item = items[next]; setSelected(next);
     animation?.cancel(); release?.(); stage.replaceChildren();
     runWithOwner(owner, () => { release = createRoot(dispose => {
       let disposed = false; onCleanup(() => { disposed = true; });
-      const art = el('div', { class: 'hero-art' }), title = el('h1', { content: item.n }), plot = el('p', { class: 'hero-plot', content: item.plot || '' });
+      const art = el('div', { class: 'hero-art' }), title = el('h1'), setTitle = titleArt(title, item), plot = el('p', { class: 'hero-plot', content: item.plot || '' });
       const initial = image(item.bd || item.i || '', 1280); if (initial) art.style.backgroundImage = `url(${JSON.stringify(initial)})`;
-      const hero = el('div', { class: 'hero' }, art, el('div', { class: 'hero-shade' }), el('div', { class: 'hero-body' }, title, mediaFacts(item), plot,
-        el('div', { class: 'actions' }, button('play', () => item.t === 'show' ? ctx.open(item) : ctx.player.play(item), 'play', 'primary'), button('moreInfo', () => ctx.open(item), 'info', 'glass'), listButton(ctx, item))));
+      setTitle(item.n); let facts = mediaFacts(item, true); const rooted = getOwner();
+      const hero = el('div', { class: 'hero' }, art, el('div', { class: 'hero-shade' }), el('div', { class: 'hero-body' }, title, facts, plot,
+        el('div', { class: 'actions' }, button('play', () => item.t === 'show' ? ctx.open(item) : ctx.player.play(item), 'play', 'primary'), button('moreInfo', () => ctx.open(item), 'info', 'round'), listButton(ctx, item))));
       stage.append(hero); heroPreview(ctx, hero, item);
-      const load = () => { const language = locale(); void ctx.catalog.detail(item.k, ctx.signal).then(d => { if (disposed || language !== locale()) return; title.textContent = d.localizedTitle || item.n; plot.textContent = d.plot || ''; const url = image(d.bd || item.bd || d.i || '', 1280); if (url) art.style.backgroundImage = `url(${JSON.stringify(url)})`; }).catch(() => {}); };
+      const load = () => { const language = locale(); void ctx.catalog.detail(item.k, ctx.signal).then(d => { if (disposed || language !== locale()) return; setTitle(d.localizedTitle || item.n); runWithOwner(rooted, () => { const next = mediaFacts(d, true); facts.replaceWith(next); facts = next; }); plot.textContent = d.plot || ''; const url = image(d.bd || item.bd || d.i || '', 1280); if (url) art.style.backgroundImage = `url(${JSON.stringify(url)})`; }).catch(() => {}); };
       load(); onCleanup(onLanguage(load));
       if (direction && !reducedMotion() && art.animate) { const sign = document.documentElement.dir === 'rtl' ? -direction : direction; animation = art.animate([{ transform: `translateX(${sign * 32}px)`, opacity: .5 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: 'cubic-bezier(.16,1,.3,1)' }); }
       return dispose;
     }); });
   }
-  host.step = direction => { if (items.length > 1) show(selected() + direction, direction); };
+  // A swipe goes round; the remote stops at each end, so Left and Right also lead out of the banner.
+  host.step = (direction, wrap = true) => { const next = selected() + direction; if (items.length < 2 || (!wrap && (next < 0 || next >= items.length))) return false; show(next, direction); return true; };
   const pager = el('nav', { class: 'featured-pagination', label: 'featured.choose', 'data-spatial-skip': true });
   const dots = el('div', { class: 'featured-dots' });
   for (const [index, item] of items.entries()) {
@@ -43,6 +46,7 @@ export function featuredCarousel(ctx: Context, items: Item[]) {
   host.addEventListener('pointercancel', () => { touch = undefined; });
   host.addEventListener('click', event => { if (event.isTrusted && performance.now() < suppressClickUntil) { event.preventDefault(); return; } if (event.target === host) ctx.open(items[selected()]); });
   host.addEventListener('keydown', event => { if (event.target === host && event.key === 'Enter') { event.preventDefault(); host.click(); } });
+  for (const item of items) void artwork(item.k);
   show(0);
   onCleanup(() => { animation?.cancel(); release?.(); }); return host;
 }

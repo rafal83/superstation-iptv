@@ -137,10 +137,22 @@ export class Navigation {
       else if (direction === 1) this.focus(document.querySelector<HTMLElement>('main .panel:not([hidden]) input,main .panel:not([hidden]) select,main .panel:not([hidden]) button,main .panel:not([hidden]) a'));
       return;
     }
-    const carousel = from?.closest<HTMLElement & { step?: (direction: number) => void }>('.featured-carousel');
+    // A title's page reads as three steps: its actions, the section tabs, then the section shown.
+    const tab = document.querySelector<HTMLElement>('main .detail-tab.active');
+    if (inContent && tab && direction < 2) {
+      const target = direction === 1 && from.closest('.detail-body') ? tab
+        : direction === 0 && from.closest('.detail-tabs') ? document.querySelector<HTMLElement>('main .detail-body .actions .button')
+        : direction === 1 && from.closest('.detail-tabs') ? Array.from(document.querySelectorAll<HTMLElement>(SELECTOR.split(',').map(s => 'main .detail-section:not([hidden]) ' + s).join(','))).find(n => this.visible(n)) || from : undefined;
+      if (target) { e.preventDefault(); e.stopImmediatePropagation(); if (target.closest('.detail-body')) window.scrollTo(0, 0); this.focus(target); return; }
+    }
+    const carousel = from?.closest<HTMLElement & { step?: (direction: number, wrap?: boolean) => boolean }>('.featured-carousel');
     if (carousel && from === carousel) {
       e.preventDefault(); e.stopImmediatePropagation();
-      if (direction > 1) carousel.step?.((direction === 3 ? 1 : -1) * (rtl ? -1 : 1));
+      if (direction > 1) {
+        // Past the first title is the menu, past the last one are the banner's actions. A held key stops at the end.
+        const step = (direction === 3 ? 1 : -1) * (rtl ? -1 : 1);
+        if (!carousel.step?.(step, false) && !e.repeat) this.focus(step < 0 ? this.menuTarget() : carousel.querySelector<HTMLElement>('.hero-body .primary'));
+      }
       else if (direction === 1) this.focus(carousel.querySelector<HTMLElement>('.hero-body .primary'));
       else this.focus(document.querySelector<HTMLElement>('.topline-actions a'));
       return;
@@ -174,6 +186,7 @@ export class Navigation {
       const cross = direction < 2 ? Math.max(0, b.left - a.right, a.left - b.right) : Math.max(0, b.top - a.bottom, a.top - b.bottom);
       return { n, main, score: main + cross * 5 };
     }).filter(x => x.main > 4).sort((a, b) => a.score - b.score);
+    if (direction === 0 && inContent && tab && from.closest('.detail-section') && !sorted[0]?.n.closest('.detail-section')) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(tab); return; }
     if (direction === 0 && inContent && from.closest('.page-settings .panel') && !sorted[0]?.n.closest('.page-settings .panel:not([hidden])')) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(document.querySelector<HTMLElement>('main .settings-tab.active')); return; }
     if (towardsMenu && inContent && from.closest('.admin-content') && !sorted[0]?.n.closest('.admin-content')) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(Array.from(document.querySelectorAll<HTMLElement>('.admin-nav-link.active,.admin-section-select')).find(n => this.visible(n))); return; }
     if (player && !sorted[0]) { e.preventDefault(); e.stopImmediatePropagation(); return; }

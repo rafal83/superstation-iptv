@@ -2,9 +2,14 @@ import type { Item } from './types';
 const worker = self as unknown as { postMessage: (data: unknown) => void; onmessage: ((e: MessageEvent) => void) | null };
 let items: Item[] = [], index = new Map<string, Item>(), epoch = 0;
 const norm = (s: string) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
-const answers = new Map<string, Item[]>();
+const answers = new Map<string, Item[]>(), groups = new Map<string, string[]>();
+function groupsOf(type?: string) {
+  let found = groups.get(type || '');
+  if (!found) { const types = type?.split(','); found = [...new Set(items.filter(i => !types || types.includes(i.t)).map(i => i.g || '').filter(Boolean))].sort(); groups.set(type || '', found); }
+  return found;
+}
 async function load(id: number) {
-  const ticket = ++epoch; items = []; index.clear(); answers.clear();
+  const ticket = ++epoch; items = []; index.clear(); answers.clear(); groups.clear();
   const first = await fetch('/api/catalog', { credentials: 'same-origin' }); if (!first.ok) throw new Error(String(first.status));
   const etag = first.headers.get('etag') || '', data = await first.json();
   function add(data: { items: Item[] }) { for (const it of data.items) { items.push(it); index.set(it.k, it); } }
@@ -13,7 +18,7 @@ async function load(id: number) {
     if (ticket !== epoch) return;
     const res = await fetch(`/api/catalog?page=${page}&v=${encodeURIComponent(etag)}`, { credentials: 'same-origin' });
     if (res.status === 409) { await load(id); return; }
-    if (!res.ok) throw new Error(String(res.status)); add(await res.json()); answers.clear();
+    if (!res.ok) throw new Error(String(res.status)); add(await res.json()); answers.clear(); groups.clear();
     worker.postMessage({ event: 'progress', data: { count: items.length, total: data.total, done: page === data.pages - 1 } });
   }
 }
@@ -29,10 +34,11 @@ worker.onmessage = async e => {
         result = items.filter(it => !excluded.has(it.k) && (!q.type || q.type.split(',').includes(it.t)) && (!q.group || it.g === q.group) && (!wanted || wanted.has(it.k)) && words.every((word: string) => norm(it.n).includes(word)));
         if (q.sort === 'az') { const collator = new Intl.Collator(q.locale || 'en', { numeric: true, sensitivity: 'base' }); result.sort((a, b) => collator.compare(a.n, b.n)); }
         else if (q.sort === 'rating') result.sort((a, b) => (b.r || 0) - (a.r || 0));
+        else if (q.sort === 'year') result.sort((a, b) => (b.y || 0) - (a.y || 0) || (b.ad || 0) - (a.ad || 0));
         else result.sort((a, b) => (b.ad || 0) - (a.ad || 0));
-        answers.set(token, result); while (answers.size > 12) answers.delete(answers.keys().next().value!);
+        answers.set(token, result); while (answers.size > 32) answers.delete(answers.keys().next().value!);
       }
-      worker.postMessage({ id, data: { total: result.length, items: result.slice(q.offset || 0, (q.offset || 0) + (q.limit || 60)), groups: [...new Set(items.filter(i => !q.type || q.type.split(',').includes(i.t)).map(i => i.g || '').filter(Boolean))].sort() } });
+      worker.postMessage({ id, data: { total: result.length, items: result.slice(q.offset || 0, (q.offset || 0) + (q.limit || 60)), groups: groupsOf(q.type) } });
     }
   } catch (error) { worker.postMessage({ id, error: (error as Error).message }); }
 };

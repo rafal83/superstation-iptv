@@ -95,3 +95,21 @@
 - Decided by: User
 - Why: Left/Right on the picture should seek immediately; navigation inside the toolbar must stay in that row. Focus restoration created an orphan idle timer, which hid controls during navigation; the player now keeps one timer. Unsupported controls are hidden/disabled and the toolbar stays on one line. The installed Android wrapper required the Legacy Back handshake marker, so Modern implements that small contract without Legacy modules. Dialogs use Back without crosses; mini playback can return by button, header shortcut or Back without reconnecting.
 - Rests on: Native-wrapper-style event injection in browser tests, direct/hidden seeking, sustained toolbar navigation, one-row alignment, capability states, modal cancellation without route changes, mini-return stream reuse, accessible search Clear, orphan-timer regression and text-edit/remote-Back unit tests. This supersedes consuming hidden Left/Right solely to wake controls.
+
+## 2026-12-11 · Cleaner home and title pages, after Prime Video
+- Decided by: User (reference captures of Prime Video); the details below are Claude defaults.
+- Why: Eight outlined, worded buttons on two rows, boxed episodes, portrait posters with captions and stretched 780px backdrops made the interface look busy. The banner picture now keeps its 16:9 frame at the end side and fades into the ground, one worded action leads, the others are circles, occasional ones move to an options dialog, rows are landscape cards that carry their own title, and episodes, related titles and details are tabs.
+- Kept: The red and black palette chosen on 2026-12-09 (Prime Video's blue-black and white button were not copied), the carousel without arrows, aligned Back/pause/sound controls, the TV focus rules and the 44px targets.
+- Rejected: A third layer of CSS overrides. The rules for banners, title pages, cards and episodes were removed from style.css and refinement.css and written once in media.css.
+- Rests on: Captures at 1872x965, 933x521 and 390x844 with the real catalogue, a keyboard walk of Home, a film and a series, a real YouTube preview, right-to-left direction and overflow checks from 320 to 2560px.
+
+## 2026-12-11 · Each profile chooses its home lists
+- Decided by: User (add, change and remove lists, such as a category with the newest first); the details below are Claude defaults.
+- Why: The five rows were fixed in code. The three catalogue rows are now ordinary lists that can be changed or removed; the two automatic ones can be moved, removed and put back. A list is added where it is found (the category and order on screen) or on one management page.
+- Rejected: Reusing Legacy's row settings, whose identifiers and contents differ, and edit buttons beside each row on Home, which would add remote stops between rows.
+- Rests on: Remote walks of adding, changing, moving, removing and restoring, a second open screen, a refused save, and captures at 1872x965, 933x521 and 390x844.
+
+## 2026-12-11 · Left and Right lead out of the banner
+- Decided by: User
+- Why: The carousel wrapped, so a remote could only leave it with Up or Down. It now stops at each end: the menu is before the first title, the actions after the last, and a held key does not overshoot. Swipes still go round. This supersedes the wrapping in "Direct banner navigation with bottom dashes".
+- Rests on: A remote walk in both directions.

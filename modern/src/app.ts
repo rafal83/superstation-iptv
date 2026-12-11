@@ -74,8 +74,10 @@ function shell() {
       const scale = Math.max(.75, Math.min(1.25, Number(prefs.uiScale) || 1));
       root.style.setProperty('--ui-scale', String(scale)); root.dataset.density = scale < .9 ? 'compact' : scale < 1 ? 'balanced' : 'comfortable';
     });
-    let discovery = JSON.stringify(excludedKeys(ctx.personal.read())), refreshDiscovery: ReturnType<typeof setTimeout>;
-    createEffect(() => { const signature = JSON.stringify(excludedKeys(ctx.personal.read())); if (signature !== discovery) { discovery = signature; clearTimeout(refreshDiscovery); refreshDiscovery = setTimeout(() => { if (document.body.dataset.page === 'home') render(); }, 120); } });
+    // What the home page is made of: the titles kept out of it and the profile's own lists.
+    const homeSignature = () => { const data = ctx.personal.read(); return JSON.stringify([excludedKeys(data), data.homeRows || null]); };
+    let discovery = homeSignature(), refreshDiscovery: ReturnType<typeof setTimeout>;
+    createEffect(() => { const signature = homeSignature(); if (signature !== discovery) { discovery = signature; clearTimeout(refreshDiscovery); refreshDiscovery = setTimeout(() => { if (document.body.dataset.page === 'home') render(); }, 120); } });
     onCleanup(() => clearTimeout(refreshDiscovery));
     main = el('main', { class: 'view', id: 'main', tabindex: -1 });
     const menuButton = el('button', { type: 'button', id: 'menu-toggle', class: 'menu-toggle icon-button', label: 'navigation', 'aria-controls': 'main-navigation', 'aria-expanded': 'false', onclick: () => toggleDrawer(!document.body.classList.contains('sidebar-open')) }, icon('menu'));

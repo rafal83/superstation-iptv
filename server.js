@@ -1239,6 +1239,23 @@ route('GET', '/api/recs', async (req, res, p, q, ctx) => {
   const r = await recs.fresh(prof.id, q.get('force') ? 0 : 6 * 3600e3);
   return r || { top: [], rows: [], household: [] };
 });
+route('PUT', '/api/modern/home', async (req, res, p, q, ctx) => {
+  const prof = requireProfile(ctx), body = await readJSON(req), { cleanHomeRows } = require('./lib/modern-home');
+  const rows = userdata.setHomeRows(prof.id, cleanHomeRows(body && body.rows));
+  changed(ctx, prof, 'homeRows');
+  return { rows };
+});
+/** Landscape pictures and title lettering for up to 24 titles this profile may see (an episode: its series'). */
+let modernArt = null;
+route('GET', '/api/modern/artwork', async (req, res, p, q, ctx) => {
+  requireProfile(ctx);
+  if (areaOff('logos') || !tmdb.enabled()) return { items: {}, pending: [] };
+  if (!modernArt) { const { TmdbMore } = require('./lib/tmdbmore'), { ModernArtwork } = require('./lib/modern-artwork'); modernArt = new ModernArtwork({ tmdb, more: new TmdbMore({ tmdb }) }); }
+  const keys = [...new Set(String(q.get('k') || '').split(',').filter(Boolean))].slice(0, 24), titles = [];
+  for (const k of keys) { try { const it = item(ctx, k); if (it.t === 'movie' || it.t === 'show') titles.push({ k, title: k }); else if (it.t === 'episode' && it.sk) titles.push({ k, title: it.sk }); } catch {} }
+  const locale = q.get('locale');
+  return modernArt.many(titles, modern.languageList().some((l) => l.code === locale) ? locale : 'en');
+});
 route('GET', '/api/modern/related/:k', async (req, res, p, q, ctx) => {
   const prof = requireProfile(ctx), seed = item(ctx, p.k);
   const allowed = it => goodCopies(it).length > 0 && !(overrides.hasLocks && overrides.isLocked(it, k => catalog.get(k)) && !overrides.allowed(ctx));

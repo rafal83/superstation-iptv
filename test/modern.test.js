@@ -98,3 +98,47 @@ test('TMDB trailer language is request-scoped with an English fallback', async (
   assert.equal(calls[0].language, 'fr'); assert.equal(tmdb.getLang(), 'de');
   assert.equal(await Tmdb.prototype.trailer.call(tmdb, { k: 'k' }, 'ja'), 'ENGLISH1234');
 });
+
+test('Modern artwork prefers the viewer\'s language, then English, and never a foreign picture over their own lettering', () => {
+  const { pickArtwork } = require('../lib/modern-artwork');
+  const back = (lang, vote = 5, extra = {}) => ({ file_path: `/${lang || 'plain'}${vote}.jpg`, iso_639_1: lang, aspect_ratio: 1.778, width: 1920, vote_average: vote, ...extra });
+  const logo = lang => ({ file_path: `/logo-${lang}.png`, iso_639_1: lang, aspect_ratio: 3, width: 800 });
+  assert.match(pickArtwork({ backdrops: [back(null, 9), back('en', 8), back('fr', 2), back('fr', 6)], logos: [logo('en')] }, 'fr').wide, /w780\/fr6\.jpg$/);
+  assert.match(pickArtwork({ backdrops: [back('en', 8)], logos: [] }, 'fr').wide, /en8\.jpg$/);
+  const own = pickArtwork({ backdrops: [back('en', 8)], logos: [logo('en'), logo('fr')] }, 'fr');
+  assert.equal(own.wide, ''); assert.match(own.logo, /logo-fr\.png$/);
+  assert.equal(pickArtwork({ backdrops: [back(null, 9), back('de', 9), back('fr', 9, { aspect_ratio: 1 })], logos: [] }, 'fr').wide, '');
+  assert.deepEqual(pickArtwork({}, 'fr'), { wide: '', logo: '' });
+});
+
+test('Modern artwork reuses a saved title page, shares one request per title and does not wait for a slow one', async () => {
+  const { ModernArtwork } = require('../lib/modern-artwork');
+  const asked = [];
+  let release;
+  const images = { backdrops: [{ file_path: '/w.jpg', iso_639_1: 'fr', aspect_ratio: 1.778, width: 1280 }], logos: [] };
+  const tmdb = { enabled: () => true, map: { data: { m: { saved: { id: 1, type: 'movie' }, slow: { id: 2, type: 'tv' } } } },
+    get: p => { asked.push(p); return p === '/movie/1' ? Promise.resolve({ images }) : new Promise(resolve => { release = () => resolve(images); }); } };
+  const more = { titleReq: mt => ({ p: `/${mt.type}/${mt.id}`, params: {}, lang: 'fr' }), saved: async it => ({ have: it.k === 'saved' }) };
+  const artwork = new ModernArtwork({ tmdb, more });
+  const titles = [{ k: 'saved', title: 'saved' }, { k: 'episode', title: 'slow' }, { k: 'slow', title: 'slow' }, { k: 'unknown', title: 'unknown' }];
+  const first = await artwork.many(titles, 'fr', 30);
+  assert.match(first.items.saved.wide, /w\.jpg$/); assert.equal(first.items.unknown, undefined);
+  assert.deepEqual(first.pending.sort(), ['episode', 'slow']);
+  assert.deepEqual(asked, ['/movie/1', '/tv/2/images']);
+  const again = artwork.many(titles.slice(1, 3), 'fr', 1000); release();
+  assert.deepEqual((await again).pending, []); assert.equal(asked.length, 2);
+});
+
+test('Modern home lists are checked whole, belong to one profile and leave Legacy’s rows alone', t => {
+  const { cleanHomeRows, LIMIT } = require('../lib/modern-home'), { UserData } = require('../lib/userdata');
+  const row = { id: 'list-1', name: '  Films récents  ', t: 'movie', g: 'FR | Action', sort: 'new', extra: 1 };
+  assert.equal(cleanHomeRows(null), null);
+  assert.deepEqual(cleanHomeRows([{ id: 'recommended', name: 'x' }, row]), [{ id: 'recommended' }, { id: 'list-1', name: 'Films récents', t: 'movie', g: 'FR | Action', sort: 'new' }]);
+  for (const bad of [undefined, {}, [null], [row, row], [{ ...row, id: '../x' }], [{ ...row, t: 'episode' }], [{ ...row, sort: 'random' }], Array.from({ length: LIMIT + 1 }, (_, i) => ({ ...row, id: 'l' + i }))]) assert.throws(() => cleanHomeRows(bad), { status: 400 });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modern-home-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const data = new UserData(dir);
+  assert.equal(data.snapshot('a').homeRows, null);
+  data.setHomeRows('a', cleanHomeRows([row])); data.setHome('a', { hidden: ['recent'] });
+  assert.equal(data.snapshot('a').homeRows[0].name, 'Films récents'); assert.deepEqual(data.snapshot('a').home.hidden, ['recent']); assert.equal(data.snapshot('b').homeRows, null);
+  for (const f of data.files.values()) f.flush();
+});

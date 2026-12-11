@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+const bundle = await build({ entryPoints: ['src/home-list.ts'], bundle: true, write: false, platform: 'browser', format: 'esm' });
+const { homeRows, rowName, moveRow, removeRow, putRow, newRowId, sortsFor, DEFAULTS } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+const t = id => `<${id}>`, ids = rows => rows.map(r => r.id);
+test('a profile without its own lists follows the original ones; an emptied home page stays empty', () => {
+  assert.deepEqual(homeRows({}), DEFAULTS); assert.deepEqual(homeRows({ homeRows: null }), DEFAULTS); assert.deepEqual(homeRows({ homeRows: [] }), []);
+});
+test('lists move within bounds, and changing one keeps its place', () => {
+  assert.deepEqual(ids(moveRow(DEFAULTS, 'recommended', -1)).slice(0, 2), ['recommended', 'continueWatching']);
+  assert.equal(moveRow(DEFAULTS, 'continueWatching', -1), DEFAULTS); assert.equal(moveRow(DEFAULTS, 'newSeries', 1), DEFAULTS); assert.equal(moveRow(DEFAULTS, 'gone', 1), DEFAULTS);
+  const changed = putRow(DEFAULTS, { id: 'topMovies', name: 'Comédies', t: 'movie', g: 'Comedy', sort: 'new' });
+  assert.deepEqual(ids(changed), ids(DEFAULTS)); assert.equal(changed[3].g, 'Comedy'); assert.equal(DEFAULTS[3].g, '');
+  assert.equal(putRow(DEFAULTS, { id: newRowId(), t: 'movie', g: '', sort: 'new' }).length, 6); assert.equal(removeRow(DEFAULTS, 'onNow').length, 4);
+});
+test('names follow the choice, the original title, then what the list holds', () => {
+  assert.equal(rowName({ id: 'topMovies', name: 'Soirée', t: 'movie', g: '', sort: 'rating' }, t), 'Soirée');
+  assert.equal(rowName(DEFAULTS[3], t), '<topMovies>'); assert.equal(rowName({ id: 'recommended' }, t), '<recommended>');
+  assert.equal(rowName({ ...DEFAULTS[3], g: 'Comedy' }, t), 'Comedy');
+  assert.equal(rowName({ id: 'x', t: 'movie', g: '', sort: 'new' }, t), '<movies> · <sort.new>');
+});
+test('channels are not offered a release year or a rating', () => { assert.deepEqual(sortsFor('live'), ['new', 'az']); assert.ok(sortsFor('movie').includes('year')); });
