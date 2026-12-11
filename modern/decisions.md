@@ -113,3 +113,12 @@
 - Decided by: User
 - Why: The carousel wrapped, so a remote could only leave it with Up or Down. It now stops at each end: the menu is before the first title, the actions after the last, and a held key does not overshoot. Swipes still go round. This supersedes the wrapping in "Direct banner navigation with bottom dashes".
 - Rests on: A remote walk in both directions.
+
+## 2026-12-11 · The player offers what comes next
+- Decided by: User (skip intro, next episode, changing channel during playback, another source by itself, people, misspelt searches, new episodes); the details below are Claude defaults.
+- Why: The skip-intro setting did nothing in Modern, the next episode only started after the last second, a channel had to be left to reach another, and a dead source ended in an error although other copies existed.
+- Intro and credits: the times come from the server and are never guessed. Without credits times the next-episode card comes at the end of the file. When more than 45 seconds follow the credits, they can be skipped but the episode is not left. The card counts down 10 seconds, OK plays at once, Back cancels.
+- Channels: Up and CH+ go to the next channel, Down and CH- to the previous one, in the list the viewer came from (Live TV as filtered, the guide, else the channel's category). Legacy goes the other way; Modern follows television remotes. Presses add up and only the channel stopped at is opened, because each stream costs a provider connection. Left and Right open the channel list, OK the controls.
+- Sources: each way of playing a copy is tried once, then the server tests the other copies together and the first working one plays. A source that stays silent for 20 seconds (40 through the server) counts as failed. Busy copies are never taken, and a background preview never changes source.
+- Rejected: Skipping at a guessed time before the end, opening each channel passed while zapping, and a list of every channel on the page.
+- Rests on: Unit tests, and browser walks with a local test file in place of every stream (working, dead and silent sources, 120 presses down the channel list, full screen, mini player, 390x800, 933x521 and 1920x1080). No real stream of each format was replayed for this change.

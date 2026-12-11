@@ -679,6 +679,32 @@
     "config.field.hide": "Hide category",
     "config.field.types": "Content types",
     "config.field.n": "Name",
-    "config.field.words": "Search phrases"
+    "config.field.words": "Search phrases",
+    "cue.intro": "Skip intro",
+    "cue.credits": "Skip credits",
+    "cue.nextEpisode": "Next episode",
+    "cue.upNext": "Up next",
+    "cue.playIn": "Plays in {seconds} s",
+    "channel.next": "Next channel",
+    "channel.previous": "Previous channel",
+    "channel.last": "Back to the last channel",
+    "channel.alone": "There is no other channel in this list.",
+    "sources.switching": "This source is not answering. Trying another one…",
+    "sort.match": "Best match",
+    "search.close": "No exact match for “{text}”. Close titles:",
+    "newEpisodes": "New episodes",
+    "homeRows.newEpisodes": "Automatic: series you watch or follow",
+    "episode.new": "New",
+    "episodes.new": {
+      "one": "{n} new episode",
+      "other": "{n} new episodes"
+    },
+    "person.actor": "Actor",
+    "person.director": "Director",
+    "person.creator": "Creator",
+    "person.writer": "Writer",
+    "person.producer": "Producer",
+    "person.composer": "Composer",
+    "person.none": "Nothing of theirs is in your catalogue"
   }
 }

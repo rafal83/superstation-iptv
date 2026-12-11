@@ -5,6 +5,9 @@ import { el, button, link, field, select, prompt, notifyError, notice, modal, li
 import { Navigation } from './navigation';
 import { Catalog } from './catalog';
 import { Player } from './player';
+import { channelsAround } from './zapping';
+import { upNext } from './up-next';
+import { claimChannelKeys } from './platform';
 import { screens } from './screens';
 import { downloads } from './extras';
 import { PersonalState } from './personal-state';
@@ -35,7 +38,7 @@ function render() {
   currentRoute = route; routeAbort = new AbortController(); ctx.signal = routeAbort.signal;
   main.className = 'view page-' + name; document.body.dataset.page = name;
   const primary = ['home', 'live', 'guide', 'movies', 'series', 'mine', 'search', 'settings'];
-  for (const a of Array.from(document.querySelectorAll<HTMLAnchorElement>('.sidebar a[data-page], .mobile-nav a[data-page]'))) { const active = a.dataset.page === name || (a.dataset.page === 'more' && !primary.includes(name) && name !== 'title' && name !== 'channel'); a.classList.toggle('active', active); if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  for (const a of Array.from(document.querySelectorAll<HTMLAnchorElement>('.sidebar a[data-page], .mobile-nav a[data-page]'))) { const active = a.dataset.page === name || (a.dataset.page === 'more' && !primary.includes(name) && !['title', 'channel', 'person'].includes(name)); a.classList.toggle('active', active); if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   main.replaceChildren();
   if (nav.selecting(route)) main.focus({ preventScroll: true });
   routeDispose = createRoot(dispose => {
@@ -108,8 +111,9 @@ async function enter() {
   ctx.player.onStop = () => { nav.restore(currentRoute); };
   ctx.player.onPresence = playing => { if (ctx.player.conn) void api('/api/presence', { conn: ctx.player.conn, playing }).catch(() => {}); };
   ctx.player.onStarted = item => { if (ctx.data.queue?.some((q: any) => q.k === item.k || q.k === item.sk)) void api('/api/queue', { op: 'played', k: item.k, sk: item.sk }).then(d => { personal.update({ queue: d.queue }); }); };
-  ctx.player.onNext = () => { if (!ctx.data.prefs.autoplayNext) return; const next = ctx.data.queue?.[0], current = ctx.player.item; if (next) void catalog.detail(next.k).then(it => ctx.player.play(it)); else if (current?.sk) void catalog.detail(current.sk).then(show => { const episodes = show.episodes || [], index = episodes.findIndex(e => e.k === current.k); if (episodes[index + 1]) return ctx.player.play(episodes[index + 1]); }); };
-  await catalog.load(); shell(); connect();
+  ctx.player.next = item => upNext(ctx, item);
+  ctx.player.channels = item => channelsAround(ctx, item, currentRoute);
+  claimChannelKeys(); await catalog.load(); shell(); connect();
   let pending = 0;
   catalog.onLoad(() => { if (document.body.dataset.page !== 'home') return; clearTimeout(pending); pending = window.setTimeout(render, 500); });
 }

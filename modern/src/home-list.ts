@@ -1,15 +1,17 @@
 import type { RecordData } from './types';
 /** The lists on the home page. Automatic ones only have an id; the others are a slice of the catalogue (lib/modern-home.js). */
 export type HomeRow = { id: string; name?: string; t?: string; g?: string; sort?: string; mine?: boolean };
-export const AUTOMATIC = ['continueWatching', 'recommended'];
+export const AUTOMATIC = ['continueWatching', 'newEpisodes', 'recommended'];
 export const DEFAULTS: HomeRow[] = [
-  { id: 'continueWatching' }, { id: 'recommended' },
+  { id: 'continueWatching' }, { id: 'newEpisodes' }, { id: 'recommended' },
   { id: 'onNow', name: '', t: 'live', g: '', sort: 'new' }, { id: 'topMovies', name: '', t: 'movie', g: '', sort: 'rating' }, { id: 'newSeries', name: '', t: 'show', g: '', sort: 'new' },
 ];
 export const HOME_LIMIT = 40;
 /** What the viewer picked out: favourite channels, or the films and series of My List. */
 export const mineLabel = (type?: string) => type === 'live' ? 'catalog.favourites' : 'myList';
 export const mineKeys = (data: RecordData, type?: string): string[] => (type === 'live' ? data.favs : data.list) || [];
+/** Series followed or being watched that received episodes not played yet, the latest arrival first. */
+export const newEpisodeKeys = (data: RecordData): string[] => Object.entries<RecordData>(data.newEps || {}).filter(([, x]) => x?.n > 0).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).map(([k]) => k);
 export const typeLabel: Record<string, string> = { movie: 'movies', show: 'series', live: 'liveTV' };
 /** Release year and rating mean nothing for a channel. */
 export const sortsFor = (type: string) => type === 'live' ? ['new', 'az'] : ['new', 'year', 'rating', 'az'];

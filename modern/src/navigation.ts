@@ -79,7 +79,24 @@ export class Navigation {
     if (direction >= 0 && (document.activeElement as HTMLElement)?.dataset.textEntry === 'editing') return;
     const player = !document.querySelector('dialog[open]') && document.querySelector<HTMLElement>('#playback .player:not(.mini)');
     if (player && (direction >= 0 || name === 'Enter')) {
+      const offer = (document.activeElement as HTMLElement)?.closest<HTMLElement>('.player-cue');
+      if (offer && name === 'Enter') return;
+      if (offer) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        const choices = Array.from(offer.querySelectorAll<HTMLElement>('button')), index = choices.indexOf(document.activeElement as HTMLElement);
+        if (direction < 2) player.dispatchEvent(new CustomEvent('player-wake', { detail: direction === 0 ? 'timeline' : 'controls' }));
+        else if (choices.length > 1) choices[index + (direction === 3 ? 1 : -1) * (document.documentElement.dir === 'rtl' ? -1 : 1)]?.focus({ preventScroll: true });
+        else if (player.dataset.seekable === 'true' && (!e.repeat || performance.now() - this.lastPress >= 120)) { this.lastPress = performance.now(); player.dispatchEvent(new CustomEvent('player-seek', { detail: direction === 3 ? 10 : -10 })); }
+        return;
+      }
       const direct = !player.classList.contains('controls-visible') || document.activeElement === player;
+      // On a channel the arrows belong to the channels; OK brings the controls.
+      if (direct && player.dataset.zaps === 'true' && direction >= 0) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (direction > 1) { if (!e.repeat) player.dispatchEvent(new Event('player-channels')); }
+        else if (!e.repeat || performance.now() - this.lastPress >= 160) { this.lastPress = performance.now(); player.dispatchEvent(new CustomEvent('player-zap', { detail: direction === 0 ? 1 : -1 })); }
+        return;
+      }
       player.dispatchEvent(new Event('player-activity'));
       if (direct) {
         e.preventDefault(); e.stopImmediatePropagation();
@@ -92,7 +109,7 @@ export class Navigation {
     const from = document.activeElement as HTMLElement;
     const playerButtons = from?.closest('.player-buttons');
     if (player && playerButtons && direction === 0) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(player.querySelector<HTMLElement>('.seek:not([hidden])') || player.querySelector<HTMLElement>('.player-top button')); return; }
-    if (player && from?.matches('.seek') && direction < 2) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(direction === 1 ? player.querySelector<HTMLElement>('[data-control=playPause]') : player); return; }
+    if (player && from?.matches('.seek') && direction < 2) { e.preventDefault(); e.stopImmediatePropagation(); this.focus(direction === 1 ? player.querySelector<HTMLElement>('[data-control=playPause]') : player.querySelector<HTMLElement>('.player-cue:not([hidden]) button') || player); return; }
     if (from?.matches('textarea')) { const input = from as HTMLTextAreaElement; if (direction > 1 || (direction === 0 && input.value.lastIndexOf('\n', input.selectionStart - 1) >= 0) || (direction === 1 && input.value.indexOf('\n', input.selectionEnd) >= 0)) return; }
     if (from?.matches('input[type="range"]') && direction > 1) return;
     if (from?.matches('input') && direction > 1) {

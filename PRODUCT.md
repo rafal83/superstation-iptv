@@ -53,7 +53,7 @@ Modern and Legacy coexist by choice. Modern puts television and viewing comfort 
 - `modern/decisions.md` records who made each interface decision and what it rests on.
 - Local test data in `.local-test/` comes from a real installation. It is ignored by git and must never appear in public captures, documentation or tests.
 - There are no testimonials, usage figures or user studies. Do not write any.
-- The current home and title pages have been checked in desktop and mobile browsers, not on a physical TV.
+- The owner reported on 2026-12-11 that Modern runs smoothly and works well on their own TV. Skip intro, the next-episode card, channel changing and the people pages came later and have only been checked in a desktop browser.
 
 ## Product Principles
 

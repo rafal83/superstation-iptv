@@ -7,7 +7,7 @@ import { isLive, programmeFeed, programmeInfo } from './programmes';
 import { reducedMotion } from './motion';
 import { landscapeArt } from './artwork';
 export type Slice = (start: number, length: number) => Promise<Item[]>;
-export interface ListOptions { id: string; total: number; slice: Slice; open: (item: Item) => void; horizontal?: boolean; progress?: Record<string, any>; channel?: boolean; wide?: boolean; imageWidth?: number }
+export interface ListOptions { id: string; total: number; slice: Slice; open: (item: Item) => void; horizontal?: boolean; progress?: Record<string, any>; channel?: boolean; wide?: boolean; imageWidth?: number; badge?: (item: Item) => string }
 export function image(url: string, width = 342, pageProtocol = typeof location !== 'undefined' ? location.protocol : 'http:') {
   if (!url || !/^(https?:|\/api\/|\/brand-icon|\/icon)/.test(url)) return '';
   if (/image\.tmdb\.org/.test(url)) return url.replace(/^http:/i, 'https:').replace(/\/t\/p\/[^/]+\//, `/t/p/w${[185, 342, 500, 780].find(size => width <= size) || 1280}/`);
@@ -29,7 +29,8 @@ export function card(item: Item, index: number, options: ListOptions, programmes
   else { const img = picture([item.i, item.i2], Math.min(342, Math.round((options.imageWidth || 185) * Math.min(window.devicePixelRatio || 1, 2))), () => art.classList.add('missing')); if (img) art.append(img); }
   if (!options.wide || options.channel) art.append(el('span', { class: 'poster-initial', content: item.n.slice(0, 1) }));
   const p = options.progress?.[item.k]; if (!isLive(item) && p?.p && p?.d) { const progress = el('progress', { max: 1, value: p.p / p.d }); art.append(progress); }
-  a.setAttribute('aria-label', item.n); a.append(art); if (options.wide && !options.channel) return a;
+  const badge = options.badge?.(item); if (badge) art.append(el('span', { class: 'poster-badge', content: badge }));
+  a.setAttribute('aria-label', badge ? `${item.n}, ${badge}` : item.n); a.append(art); if (options.wide && !options.channel) return a;
   const meta = el('div', { class: 'poster-meta' }, el('strong', { content: item.n }), isLive(item) && programmes ? null : mediaFacts(item));
   if (isLive(item) && programmes) meta.append(programmeInfo(item, () => programmes.current(item)));
   a.append(meta); return a;

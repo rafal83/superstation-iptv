@@ -13,7 +13,7 @@ export class Catalog {
   private call<T>(action: string, options = {}): Promise<T> { return new Promise((resolve, reject) => { const id = ++this.seq; this.requests.set(id, { resolve, reject }); this.worker.postMessage({ id, action, options }); }); }
   async load() { this.details.clear(); const data = await this.call<any>('load'); this.update(data); }
   onLoad(fn: () => void) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
-  query(options: RecordData = {}) { return this.call<{ total: number; items: Item[]; groups: string[] }>('query', { ...options, locale: locale() }); }
+  query(options: RecordData = {}) { return this.call<{ total: number; items: Item[]; groups: string[]; index: number; close: boolean }>('query', { ...options, locale: locale() }); }
   get(keys: string[]) { return this.call<Item[]>('get', { keys }); }
   detail(k: string, signal?: AbortSignal, season?: number) { const id = locale() + ':' + k + ':' + (season ?? ''); let p = this.details.get(id); if (!p) { p = api<Item>(`/api/item/${encodeURIComponent(k)}?locale=${locale()}${season === undefined ? '' : '&season=' + season}`, undefined, 'GET', signal); this.details.set(id, p); p.catch(() => this.details.clear()); } return p; }
   destroy() { this.worker.terminate(); for (const p of this.requests.values()) p.reject(new DOMException('Aborted', 'AbortError')); this.requests.clear(); this.listeners.clear(); }

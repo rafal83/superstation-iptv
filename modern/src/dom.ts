@@ -25,7 +25,7 @@ export const tr = (id: string, vars?: Record<string, string | number>) => live((
 // Inline SVG paths are application-owned; provider data is always textContent or a DOM attribute.
 const paths: Record<string, string> = {
   up: 'M12 20V4M5 11 12 4 19 11', down: 'M12 4V20M5 13 12 20 19 13', edit: 'M4 20 5 15 16 4 20 8 9 19ZM13 7 17 11', trash: 'M4 7H20M9 7V4H15V7M6 7 7 21H17L18 7M10 11V17M14 11V17',
-  refresh: 'M20 7V3L16 7H20ZM20 7A9 9 0 1 0 21 15',
+  swap: 'M4 8H19M15 4 19 8 15 12M20 16H5M9 12 5 16 9 20', refresh: 'M20 7V3L16 7H20ZM20 7A9 9 0 1 0 21 15',
   thumbup: 'M7 10V21H3V10ZM7 10L11 3C14 3 14 6 13 10H19C21 10 21 12 20 15L19 19Q19 21 17 21H7',
   thumbdown: 'M17 14V3H21V14ZM17 14L13 21C10 21 10 18 11 14H5C3 14 3 12 4 9L5 5Q5 3 7 3H17',
   menu: 'M4 6H20M4 12H20M4 18H20', dots: 'M4.2 12A.8.8 0 1 1 5.8 12A.8.8 0 1 1 4.2 12M11.2 12A.8.8 0 1 1 12.8 12A.8.8 0 1 1 11.2 12M18.2 12A.8.8 0 1 1 19.8 12A.8.8 0 1 1 18.2 12', bell: 'M5 17H19L17 14V9A5 5 0 0 0 7 9V14ZM10 21H14',

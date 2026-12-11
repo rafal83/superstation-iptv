@@ -680,6 +680,32 @@
     "config.field.hide": "Masquer la catégorie",
     "config.field.types": "Types de contenus",
     "config.field.n": "Nom",
-    "config.field.words": "Expressions recherchées"
+    "config.field.words": "Expressions recherchées",
+    "cue.intro": "Passer l’intro",
+    "cue.credits": "Passer le générique",
+    "cue.nextEpisode": "Épisode suivant",
+    "cue.upNext": "À suivre",
+    "cue.playIn": "Lecture dans {seconds} s",
+    "channel.next": "Chaîne suivante",
+    "channel.previous": "Chaîne précédente",
+    "channel.last": "Revenir à la dernière chaîne",
+    "channel.alone": "Il n’y a pas d’autre chaîne dans cette liste.",
+    "sources.switching": "Cette source ne répond pas. Essai d’une autre…",
+    "sort.match": "Pertinence",
+    "search.close": "Aucun titre exact pour « {text} ». Titres proches :",
+    "newEpisodes": "Nouveaux épisodes",
+    "homeRows.newEpisodes": "Automatique : les séries que vous regardez ou suivez",
+    "episode.new": "Nouveau",
+    "episodes.new": {
+      "one": "{n} nouvel épisode",
+      "other": "{n} nouveaux épisodes"
+    },
+    "person.actor": "Interprétation",
+    "person.director": "Réalisation",
+    "person.creator": "Création",
+    "person.writer": "Scénario",
+    "person.producer": "Production",
+    "person.composer": "Musique",
+    "person.none": "Aucun de ses titres n’est dans votre catalogue"
   }
 }

@@ -17,16 +17,17 @@ import { guideScreen } from './guide';
 import { openTrailer } from './trailer-player';
 import { titleArt } from './artwork';
 import { readBrowseState, writeBrowseState } from './browse-state';
-import { homeRows, isAutomatic, rowName } from './home-list';
+import { homeRows, isAutomatic, newEpisodeKeys, rowName } from './home-list';
+import { names, once, peopleGrid, peopleHits, person, worksOf, type Person, type SearchExtra } from './people';
 import { editHomeRow, homeRowsLink, homeRowsScreen, rowQuery } from './home-rows';
 import { collectionKeys, readCollection, writeCollection } from './collections';
 export function heading(id: string, extra?: HTMLElement) { return el('header', { class: 'page-heading' }, el('div', {}, el('h1', { text: id })), extra); }
 function empty() { return el('div', { class: 'empty' }, el('h2', { text: 'empty' }), el('p', { text: 'empty.help' })); }
-function row(ctx: Context, target: HTMLElement, id: string, items: Item[], title: () => string) {
+function row(ctx: Context, target: HTMLElement, id: string, items: Item[], title: () => string, badge?: (item: Item) => string) {
   if (!items.length) return;
   const heading = live(title, 'h2'); heading.id = 'row-' + id;
   const section = el('section', { class: 'media-row', 'aria-labelledby': heading.id });
-  const list = virtualList({ id, total: items.length, horizontal: true, slice: async (start, length) => items.slice(start, start + length), open: ctx.open, progress: ctx.data.progress, wide: true, channel: items[0].t === 'live' || items[0].t === 'radio' });
+  const list = virtualList({ id, total: items.length, horizontal: true, slice: async (start, length) => items.slice(start, start + length), open: ctx.open, progress: ctx.data.progress, wide: true, channel: items[0].t === 'live' || items[0].t === 'radio', badge });
   const move = (direction: number) => list.page(direction);
   section.append(el('header', { class: 'row-heading' }, heading, el('div', { class: 'row-paging' }, button('previous', () => move(-1), 'back', 'icon-button'), button('next', () => move(1), 'next', 'icon-button'))), list); target.append(section);
 }
@@ -38,6 +39,8 @@ export async function home(ctx: Context, view: HTMLElement) {
     Promise.all(lists.map(list => isAutomatic(list) ? undefined : rowQuery(ctx, list, exclude, 60))),
     api('/api/recs', undefined, 'GET', ctx.signal).catch(() => ({ top: [], rows: [] })),
     ctx.catalog.get(Object.entries(data.progress || {}).filter(([k, p]: any) => p.p > 30 && p.d > p.p + 30 && !p.w && !isSeen(data, { k }) && !(p.sk && data.seen?.[p.sk] === true)).sort((a: any, b: any) => b[1].at - a[1].at).slice(0, 40).map(([k]) => k))]);
+  const fresh = lists.some(list => list.id === 'newEpisodes') ? (await ctx.catalog.get(newEpisodeKeys(data).slice(0, 40))).filter(it => !(data.hidden || []).includes(it.k)) : [];
+  const automatic: Record<string, Item[]> = { continueWatching: resumed, newEpisodes: fresh };
   const top = await ctx.catalog.get((recs.top || []).map((x: any) => typeof x === 'string' ? x : x.k).filter((k: string) => k && !excluded.has(k)));
   ctx.mount(() => {
     view.replaceChildren();
@@ -48,7 +51,7 @@ export async function home(ctx: Context, view: HTMLElement) {
       view.append(featuredCarousel(ctx, candidates.slice(0, 6)));
     } else view.append(heading('home'));
     const rows = el('div', { class: 'home-rows' }); view.append(rows);
-    lists.forEach((list, i) => row(ctx, rows, list.id, lines[i]?.items || (list.id === 'continueWatching' ? resumed : top), () => rowName(list, t)));
+    lists.forEach((list, i) => row(ctx, rows, list.id, lines[i]?.items || automatic[list.id] || top, () => rowName(list, t), list.id === 'newEpisodes' ? it => plural('episodes.new', data.newEps?.[it.k]?.n || 0) : undefined));
     if (!featured && !channels.items.length) { view.append(empty()); if (ctx.me.admin) view.append(link('providers.add', '#/admin/providers', 'list', 'button primary')); }
     else view.append(homeRowsLink());
   });
@@ -56,12 +59,12 @@ export async function home(ctx: Context, view: HTMLElement) {
 export function browse(ctx: Context, view: HTMLElement, kind: string, params: URLSearchParams) {
   const collection = readCollection(ctx.me.id, params);
   const type = kind === 'mine' ? collection.source === 'channels' ? 'live' : collection.type : ({ movies: 'movie', series: 'show', live: 'live', radio: 'radio' } as Record<string, string>)[kind];
-  const statePage = kind === 'mine' ? `mine.${collection.source}.${type}` : kind;
-  const saved = readBrowseState(ctx.me.id, statePage);
+  const statePage = kind === 'mine' ? `mine.${collection.source}.${type}` : kind === 'search' ? 'find' : kind;
+  const saved = readBrowseState(ctx.me.id, statePage, kind === 'search' ? 'match' : 'new');
   const search = el('input', { class: 'input search-input', type: 'search', label: 'search', placeholder: 'search.placeholder', value: params.has('q') ? params.get('q') || '' : saved.search, autocomplete: 'off' });
   const clearSearch = button('search.clear', () => { search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true })); search.focus(); }, 'close', 'icon-button search-clear'); clearSearch.hidden = !search.value;
   search.addEventListener('input', () => { clearSearch.hidden = !search.value; });
-  const tools = el('div', { class: 'filters catalog-filters' + (kind === 'live' ? ' has-favourites' : '') + (['movies', 'series', 'live'].includes(kind) ? ' for-home' : '') }, el('div', { class: 'search-field' }, search, clearSearch)), host = el('div'); view.append(heading(kind), tools, host);
+  const tools = el('div', { class: 'filters catalog-filters' + (kind === 'live' ? ' has-favourites' : '') + (['movies', 'series', 'live'].includes(kind) ? ' for-home' : '') }, el('div', { class: 'search-field' }, search, clearSearch)), people = el('div', { class: 'people-hits', hidden: true }), host = el('div'); view.append(heading(kind), tools, people, host);
   if (kind === 'mine') {
     writeCollection(ctx.me.id, collection);
     const choose = (source = collection.source, media = collection.type) => { writeCollection(ctx.me.id, { source, type: media }); ctx.go(`mine?collection=${source}&type=${media}`); };
@@ -74,16 +77,35 @@ export function browse(ctx: Context, view: HTMLElement, kind: string, params: UR
   let group = saved.group, sort = saved.sort, favourites = kind === 'live' && saved.favourites === true, ticket = 0, timeout: ReturnType<typeof setTimeout>, disposeList: (() => void) | undefined;
   let latestLoad: Promise<void> | undefined;
   const groups = select('category', [{ value: '', label: 'allCategories' }], '', value => { group = value; return load(); }); tools.append(groups);
-  tools.append(select('sort', [{ value: 'new', label: 'sort.new' }, ...(type === 'movie' || type === 'show' ? [{ value: 'year', label: 'sort.year' }] : []), { value: 'az', label: 'sort.az' }, { value: 'rating', label: 'sort.rating' }], sort, v => { sort = v; return load(); }));
+  tools.append(select('sort', [...(kind === 'search' ? [{ value: 'match', label: 'sort.match' }] : []), { value: 'new', label: 'sort.new' }, ...(type === 'movie' || type === 'show' ? [{ value: 'year', label: 'sort.year' }] : []), { value: 'az', label: 'sort.az' }, { value: 'rating', label: 'sort.rating' }], sort, v => { sort = v; return load(); }));
   const onlyFavourites = kind === 'live' ? button('catalog.favourites', () => { favourites = !favourites; return load(); }, 'heart', 'catalog-favourites') : undefined;
   if (onlyFavourites) tools.append(onlyFavourites);
   if (['movies', 'series', 'live'].includes(kind)) tools.append(button('homeRows.addThis', () => editHomeRow(ctx, { t: type, g: group, sort, mine: favourites || undefined }), 'home', 'catalog-to-home'));
+  // Names on the page are searched here; who is in a title and its other names are known by the server.
+  let extra: { text: string; also: string[] } | undefined, asking: AbortController | undefined, wordsTimer: ReturnType<typeof setTimeout>;
+  const askPeople = () => {
+    asking?.abort(); clearTimeout(wordsTimer); const text = search.value.trim();
+    if (extra?.text === text) return; extra = undefined;
+    if (text.length < 3) { people.hidden = true; people.replaceChildren(); return; }
+    wordsTimer = setTimeout(() => {
+      const request = asking = new AbortController();
+      void api<SearchExtra>(`/api/search/extra?q=${key(text)}`, undefined, 'GET', request.signal).then(found => ctx.mount(() => {
+        if (request.signal.aborted || search.value.trim() !== text) return;
+        const held = people.contains(document.activeElement);
+        people.replaceChildren(...peopleHits(ctx, found.people)); people.hidden = !found.people.length; if (held) search.focus();
+        // A full name asks for that person's titles; a single word mostly asks for a title.
+        const named = /\s/.test(text) ? found.people.slice(0, 1) : [];
+        extra = { text, also: [...found.aka, ...named.flatMap(worksOf), ...found.akaMore] };
+        if (extra.also.length) return void load().catch(notifyError);
+      })).catch(error => { if (error?.name !== 'AbortError') { people.hidden = true; people.replaceChildren(); } });
+    }, 180);
+  };
   function load(): Promise<void> { const job = loadResult(); latestLoad = job; return job; }
   async function loadResult(): Promise<void> {
     writeBrowseState(ctx.me.id, statePage, { group, sort, search: search.value, favourites });
     onlyFavourites?.setAttribute('aria-pressed', String(favourites)); onlyFavourites?.classList.toggle('is-selected', favourites);
     const data = ctx.personal.read();
-    const current = ++ticket, query = { type, search: search.value, group, sort, keys: kind === 'mine' ? collectionKeys(data, collection.source) : favourites ? data.favs || [] : undefined };
+    const current = ++ticket, query = { type, search: search.value, group, sort, keys: kind === 'mine' ? collectionKeys(data, collection.source) : favourites ? data.favs || [] : undefined, also: extra?.text === search.value.trim() ? extra.also : undefined };
     const result = await ctx.catalog.query({ ...query, limit: 1 }); const { createRoot } = await import('solid-js'); if (current !== ticket) { if (!ctx.signal.aborted) await latestLoad; return; }
     ctx.mount(() => {
       if (groups.options.length === 1) for (const g of result.groups) groups.append(el('option', { value: g, content: g }));
@@ -92,9 +114,10 @@ export function browse(ctx: Context, view: HTMLElement, kind: string, params: UR
       disposeList?.(); host.replaceChildren();
       if (!result.total) { host.append(favourites && !data.favs?.length ? el('div', { class: 'empty' }, el('h2', { text: 'guide.noFavourites' }), el('p', { text: 'guide.favouritesHelp' })) : empty()); return; }
       // Each replacement owns its own virtual viewport and releases its listeners and effects.
-      disposeList = createRoot(dispose => { const list = virtualList({ id: kind, total: result.total, slice: (offset, limit) => ctx.catalog.query({ ...query, offset, limit }).then(r => r.items), open: ctx.open, progress: ctx.data.progress, channel: type === 'live' || type === 'radio' }); host.append(live(() => plural('catalog.count', result.total)), list); if (focus >= 0) list.jump(focus); return dispose; });
+      disposeList = createRoot(dispose => { const list = virtualList({ id: kind, total: result.total, slice: (offset, limit) => ctx.catalog.query({ ...query, offset, limit }).then(r => r.items), open: ctx.open, progress: ctx.data.progress, channel: type === 'live' || type === 'radio' }); host.append(live(() => result.close ? t('search.close', { text: query.search.trim() }) : plural('catalog.count', result.total)), list); if (focus >= 0) list.jump(focus); return dispose; });
     });
   }
+  if (kind === 'search') { search.addEventListener('input', askPeople); askPeople(); onCleanup(() => { asking?.abort(); clearTimeout(wordsTimer); }); }
   search.addEventListener('input', () => { clearTimeout(timeout); timeout = setTimeout(() => { void load().catch(notifyError); }, 180); });
   if (kind === 'mine' || kind === 'live') { const signatureOf = (data: RecordData) => JSON.stringify(kind === 'mine' ? collectionKeys(data, collection.source) : data.favs); let signature = signatureOf(ctx.personal.read()); createEffect(() => { const next = signatureOf(ctx.personal.read()); if (next !== signature) { signature = next; if (kind === 'mine' || favourites) void load().catch(notifyError); } }); }
   const off = ctx.catalog.onLoad(() => { void load().catch(notifyError); }); const offLang = onLanguage(() => { void load().catch(notifyError); });
@@ -167,7 +190,7 @@ export async function title(ctx: Context, view: HTMLElement, id: string) {
           const p = ctx.data.progress?.[ep.k], seen = !!p?.w, fraction = seen ? 1 : p?.p && p?.d ? p.p / p.d : 0;
           // TMDB's still first: providers delete theirs, or ask for a portrait crop. Then theirs, then the series' own picture.
           const art = el('div', { class: 'episode-art' }), still = picture([ep.i2, ep.i, item.bd], 500, () => art.prepend(icon('play')));
-          if (still) art.append(still); if (fraction) art.append(el('progress', { max: 1, value: fraction }));
+          if (still) art.append(still); if (ctx.data.newEps?.[id]?.eps?.includes(ep.k)) art.append(el('span', { class: 'poster-badge', text: 'episode.new' })); if (fraction) art.append(el('progress', { max: 1, value: fraction }));
           episodes.append(el('button', { type: 'button', class: 'episode', 'data-focus-id': ep.k, 'aria-label': `${ep.e ? ep.e + '. ' : ''}${ep.et || ep.n}`, onclick: () => ctx.player.play(ep) },
             art,
             el('h3', { content: `${ep.e ? ep.e + '. ' : ''}${ep.et || ep.n}` }), ep.plot ? el('p', { content: ep.plot }) : null,
@@ -190,8 +213,16 @@ export async function title(ctx: Context, view: HTMLElement, id: string) {
           if (!shown.length) { parts.remove(related); return; }
           related.replaceChildren(virtualList({ id: 'relatedTitles', total: shown.length, wide: true, slice: async (start, length) => shown.slice(start, start + length), open: ctx.open, progress: ctx.data.progress }));
         })).catch(error => { if (error?.name !== 'AbortError') ctx.mount(() => parts.remove(related)); });
+      // Names are here at once from the provider; photos and roles arrive with TMDB's page for the title.
+      const known = names(item.cast), cast = parts.add('castMembers', peopleGrid(ctx, known));
+      void api(`/api/title/${key(item.k)}/more`, undefined, 'GET', ctx.signal).then(more => ctx.mount(() => {
+        const made: Person[] = (more.crew || []).filter((c: RecordData) => ['Director', 'Creator'].includes(c.job)).map((c: RecordData) => ({ ...c, as: t(c.job === 'Director' ? 'person.director' : 'person.creator') }));
+        const all = once([...made, ...(more.cast || [])]);
+        if (!all.length) { if (!known.length) parts.remove(cast); return; }
+        const held = cast.contains(document.activeElement); cast.replaceChildren(peopleGrid(ctx, all, more.people !== false && undefined)); if (held) cast.querySelector('button')?.focus({ preventScroll: true });
+      })).catch(error => { if (error?.name !== 'AbortError' && !known.length) ctx.mount(() => parts.remove(cast)); });
       const entry = (label: string, value?: string) => value ? el('div', {}, el('dt', { text: label }), el('dd', { content: value })) : null;
-      parts.add('details', fullPlot, el('dl', { class: 'detail-list' }, entry('castMembers', item.cast), entry('director', item.dir), entry('genres', item.gn?.join(', '))));
+      parts.add('details', fullPlot, el('dl', { class: 'detail-list' }, entry('director', item.dir), entry('genres', item.gn?.join(', '))));
     }
     const refresh = () => { ctx.catalog.details.clear(); const language = locale(); void ctx.catalog.detail(id, undefined, selectedSeason).then(d => ctx.mount(() => { if (view.isConnected && language === locale()) { setTitle(d.localizedTitle || d.n); plot.textContent = fullPlot.textContent = d.plot || ''; runWithOwner(owner, () => { const next = mediaFacts(d, true); facts.replaceWith(next); facts = next; }); updateEpisodes?.(d.episodes || []); const img = image(d.bd || d.i || '', 1280); if (img) art.style.backgroundImage = `url(${JSON.stringify(img)})`; } })).catch(notifyError); }; onCleanup(onLanguage(refresh));
   });
@@ -331,7 +362,7 @@ export function more(ctx: Context, view: HTMLElement) {
 }
 export const screens: Record<string, (ctx: Context, view: HTMLElement, args: string[], params: URLSearchParams) => unknown> = {
   home, homeRows: (c, v) => homeRowsScreen(c, v), movies: (c, v, _, p) => browse(c, v, 'movies', p), series: (c, v, _, p) => browse(c, v, 'series', p), live: (c, v, _, p) => browse(c, v, 'live', p), radio: (c, v, _, p) => browse(c, v, 'radio', p), search: (c, v, _, p) => browse(c, v, 'search', p), mine: (c, v, _, p) => browse(c, v, 'mine', p),
-  title: (c, v, a) => title(c, v, a[0]), channel: (c, v, a) => title(c, v, a[0]), guide: (c, v, _, p) => guide(c, v, p), recordings, remote,
+  person: (c, v, a, p) => person(c, v, a[0], p), title: (c, v, a) => title(c, v, a[0]), channel: (c, v, a) => title(c, v, a[0]), guide: (c, v, _, p) => guide(c, v, p), recordings, remote,
   messages: (c, v, a) => social(c, v, 'messages', a[0]), parties: (c, v) => social(c, v, 'parties'), party: (c, v, a) => party(c, v, a[0]), sharedLists: (c, v) => social(c, v, 'sharedLists'),
   history: (c, v) => library(c, v, 'history'), queue: (c, v) => library(c, v, 'queue'), wishlist: (c, v) => library(c, v, 'wishlist'), alerts: (c, v) => library(c, v, 'alerts'), viewing: (c, v) => library(c, v, 'viewing'), bookmarks: (c, v) => library(c, v, 'bookmarks'), onlater: (c, v) => library(c, v, 'onlater'),
   multiview, downloads, sports, settings, more, admin: (c, v, a) => adminScreen(c, v, a[0] || 'overview'),
