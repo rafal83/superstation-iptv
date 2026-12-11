@@ -405,7 +405,7 @@ p { max-width: 72ch; }
 .remote-navigation a:focus, .remote-navigation button:focus, .remote-navigation input:focus, .remote-navigation select:focus, .remote-navigation textarea:focus, .remote-navigation summary:focus, .remote-navigation [tabindex="0"]:focus { outline: var(--focus-width) solid var(--focus); outline-offset: 4px; }
 .remote-navigation .settings-tab:focus { outline-offset: -3px; background: var(--surface2); }
 .remote-navigation .poster:focus { outline: none; }
-.view:focus { outline: none; }
+.view:focus, .modal:focus { outline: none; }
 .player:focus { outline: none; }
 .player-buttons { flex-wrap: nowrap; overflow-x: auto; overflow-y: visible; gap: 8px; padding: 12px 4px 4px; margin-inline: -4px; scrollbar-width: none; }
 .player-buttons > * { flex-shrink: 0; }

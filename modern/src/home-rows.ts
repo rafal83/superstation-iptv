@@ -2,11 +2,12 @@ import { createEffect, createMemo, createSignal, getOwner, onCleanup, runWithOwn
 import { api } from './api';
 import { button, confirm, el, field, icon, link, live, modal, notice, notifyError, select } from './dom';
 import { locale, plural, t } from './i18n';
-import { AUTOMATIC, HOME_LIMIT, homeRows, isAutomatic, moveRow, newRowId, putRow, removeRow, rowName, sortsFor, typeLabel, type HomeRow } from './home-list';
+import { AUTOMATIC, HOME_LIMIT, homeRows, isAutomatic, mineKeys, mineLabel, moveRow, newRowId, putRow, removeRow, rowName, sortsFor, typeLabel, type HomeRow } from './home-list';
 import type { Context } from './context';
 import type { Item } from './types';
-/** What a catalogue list holds right now. Titles already seen stay out, as everywhere else on the home page. */
-export const rowQuery = (ctx: Context, row: HomeRow, exclude: string[], limit: number) => ctx.catalog.query({ type: row.t, group: row.g || '', sort: row.sort, limit, ...(row.t === 'live' ? {} : { exclude }) }) as Promise<{ total: number; items: Item[]; groups: string[] }>;
+/** What a list holds right now. Titles already seen stay out, as everywhere else on the home page, except those the viewer picked out. */
+export const rowQuery = (ctx: Context, row: HomeRow, exclude: string[], limit: number) => ctx.catalog.query({ type: row.t, limit, ...(row.mine ? { keys: mineKeys(ctx.personal.read(), row.t), sort: row.sort === 'new' ? 'keys' : row.sort } : { group: row.g || '', sort: row.sort, ...(row.t === 'live' ? {} : { exclude }) }) }) as Promise<{ total: number; items: Item[]; groups: string[] }>;
+const MINE = '//mine//';
 let saving: Promise<unknown> = Promise.resolve(), turn = 0;
 /** Shown at once and sent in order, so several quick moves all count. A refusal puts back what the server has. */
 export function saveHomeRows(ctx: Context, rows: HomeRow[] | null): Promise<unknown> {
@@ -21,12 +22,12 @@ export function editHomeRow(ctx: Context, start: Partial<HomeRow> = {}): Promise
   if (!existing && rows.length >= HOME_LIMIT) { notice('homeRows.full', true); return Promise.resolve(); }
   return modal(existing ? 'homeRows.edit' : 'homeRows.add', (body, close) => {
     const owner = getOwner(), types = ['movie', 'show', 'live'].filter(type => type === start.t || !ctx.settings.off?.[{ movie: 'movies', show: 'series', live: 'live' }[type]!]);
-    const [draft, setDraft] = createSignal<HomeRow>({ id: start.id || newRowId(), name: start.name || '', t: start.t || types[0], g: start.g || '', sort: start.sort || 'new' });
+    const [draft, setDraft] = createSignal<HomeRow>({ id: start.id || newRowId(), name: start.name || '', t: start.t || types[0], g: start.mine ? '' : start.g || '', sort: start.sort || 'new', mine: start.mine });
     if (!sortsFor(draft().t!).includes(draft().sort!)) setDraft(d => ({ ...d, sort: 'new' }));
     const change = (patch: Partial<HomeRow>) => { setDraft(d => ({ ...d, ...patch })); };
-    const groups = select('category', [{ value: '', label: 'allCategories' }], '', g => change({ g }));
+    const groups = select('category', [{ value: '', label: 'allCategories' }, { value: MINE, text: () => t(mineLabel(draft().t)) }], '', g => change(g === MINE ? { g: '', mine: true } : { g, mine: undefined }));
     const sortHost = el('div'), drawSort = () => runWithOwner(owner, () => sortHost.replaceChildren(field('sort', select('sort', sortsFor(draft().t!).map(value => ({ value, label: 'sort.' + value })), draft().sort!, sort => change({ sort })))));
-    const type = select('homeRows.content', types.map(value => ({ value, label: typeLabel[value] })), draft().t!, value => { change({ t: value, g: '', sort: sortsFor(value).includes(draft().sort!) ? draft().sort : 'new' }); drawSort(); });
+    const type = select('homeRows.content', types.map(value => ({ value, label: typeLabel[value] })), draft().t!, value => { change({ t: value, g: '', mine: undefined, sort: sortsFor(value).includes(draft().sort!) ? draft().sort : 'new' }); drawSort(); });
     const name = el('input', { class: 'input', label: 'homeRows.name', maxlength: 60, value: draft().name, autocomplete: 'off' });
     name.addEventListener('input', () => change({ name: name.value.trim() }));
     createEffect(() => name.setAttribute('placeholder', rowName({ ...draft(), name: '' }, t)));
@@ -35,10 +36,10 @@ export function editHomeRow(ctx: Context, start: Partial<HomeRow> = {}): Promise
       if (mine !== ticket) return; setTotal(result.total);
       // A category the provider dropped stays selectable, so opening a list never changes it silently.
       const wanted = row.g && !result.groups.includes(row.g) ? [row.g, ...result.groups] : result.groups;
-      if (groups.options.length !== wanted.length + 1 || groups.dataset.type !== row.t) { groups.dataset.type = row.t; while (groups.options.length > 1) groups.remove(1); for (const g of wanted) groups.append(el('option', { value: g, content: g })); }
-      groups.value = row.g || '';
+      if (groups.options.length !== wanted.length + 2 || groups.dataset.type !== row.t) { groups.dataset.type = row.t; while (groups.options.length > 2) groups.remove(2); for (const g of wanted) groups.append(el('option', { value: g, content: g })); }
+      groups.value = row.mine ? MINE : row.g || '';
     }).catch(notifyError); };
-    const source = createMemo(() => JSON.stringify([draft().t, draft().g, draft().sort])); createEffect(() => { source(); look(); });
+    const source = createMemo(() => JSON.stringify([draft().t, draft().g, draft().sort, draft().mine])); createEffect(() => { source(); look(); });
     onCleanup(ctx.catalog.onLoad(look)); onCleanup(() => { ticket++; });
     const count = live(() => total() < 0 ? '' : total() ? plural('catalog.count', total()) : t('homeRows.none'), 'p'); count.className = 'muted home-row-count'; count.setAttribute('role', 'status');
     drawSort();
@@ -76,7 +77,7 @@ export function homeRowsScreen(ctx: Context, view: HTMLElement) {
         createEffect(() => { revision(); void rowQuery(ctx, row, [], 1).then(r => { if (alive) setTotal(r.total); }).catch(() => {}); });
         createEffect(() => { locale(); count.textContent = total() < 0 ? '' : ' · ' + (total() ? plural('catalog.count', total()) : t('homeRows.none')); });
       }
-      const about = live(() => isAutomatic(row) ? t('homeRows.' + row.id) : [t(typeLabel[row.t!]), row.g || t('allCategories'), t('sort.' + row.sort)].join(' · '));
+      const about = live(() => isAutomatic(row) ? t('homeRows.' + row.id) : [t(typeLabel[row.t!]), row.mine ? t(mineLabel(row.t)) : row.g || t('allCategories'), t('sort.' + row.sort)].join(' · '));
       list.append(el('li', { class: 'home-row-entry' }, el('div', { class: 'home-row-text' }, live(name, 'h2'), el('p', { class: 'muted' }, about, count)),
         el('div', { class: 'home-row-actions' },
           act('homeRows.up', 'up', () => apply(moveRow(untrack(read), row.id, -1)), index === 0),

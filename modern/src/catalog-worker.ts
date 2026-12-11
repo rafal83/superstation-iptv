@@ -30,9 +30,12 @@ worker.onmessage = async e => {
     if (action === 'query') {
       const token = JSON.stringify([q.type, q.search, q.group, q.sort, q.keys, q.exclude, q.locale]); let result = answers.get(token);
       if (!result) {
+        // 'keys': the order the caller gave them in (favourites and My List, the latest choice first).
+        const order = q.sort === 'keys' ? new Map<string, number>(q.keys.map((k: string, i: number) => [k, i])) : undefined;
         const wanted = q.keys ? new Set(q.keys) : null, excluded = new Set(q.exclude || []), words = norm(q.search || '').split(/\s+/).filter(Boolean);
         result = items.filter(it => !excluded.has(it.k) && (!q.type || q.type.split(',').includes(it.t)) && (!q.group || it.g === q.group) && (!wanted || wanted.has(it.k)) && words.every((word: string) => norm(it.n).includes(word)));
-        if (q.sort === 'az') { const collator = new Intl.Collator(q.locale || 'en', { numeric: true, sensitivity: 'base' }); result.sort((a, b) => collator.compare(a.n, b.n)); }
+        if (order) result.sort((a, b) => order.get(a.k)! - order.get(b.k)!);
+        else if (q.sort === 'az') { const collator = new Intl.Collator(q.locale || 'en', { numeric: true, sensitivity: 'base' }); result.sort((a, b) => collator.compare(a.n, b.n)); }
         else if (q.sort === 'rating') result.sort((a, b) => (b.r || 0) - (a.r || 0));
         else if (q.sort === 'year') result.sort((a, b) => (b.y || 0) - (a.y || 0) || (b.ad || 0) - (a.ad || 0));
         else result.sort((a, b) => (b.ad || 0) - (a.ad || 0));

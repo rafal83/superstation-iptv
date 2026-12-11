@@ -1,23 +1,27 @@
 import type { RecordData } from './types';
 /** The lists on the home page. Automatic ones only have an id; the others are a slice of the catalogue (lib/modern-home.js). */
-export type HomeRow = { id: string; name?: string; t?: string; g?: string; sort?: string };
+export type HomeRow = { id: string; name?: string; t?: string; g?: string; sort?: string; mine?: boolean };
 export const AUTOMATIC = ['continueWatching', 'recommended'];
 export const DEFAULTS: HomeRow[] = [
   { id: 'continueWatching' }, { id: 'recommended' },
   { id: 'onNow', name: '', t: 'live', g: '', sort: 'new' }, { id: 'topMovies', name: '', t: 'movie', g: '', sort: 'rating' }, { id: 'newSeries', name: '', t: 'show', g: '', sort: 'new' },
 ];
 export const HOME_LIMIT = 40;
+/** What the viewer picked out: favourite channels, or the films and series of My List. */
+export const mineLabel = (type?: string) => type === 'live' ? 'catalog.favourites' : 'myList';
+export const mineKeys = (data: RecordData, type?: string): string[] => (type === 'live' ? data.favs : data.list) || [];
 export const typeLabel: Record<string, string> = { movie: 'movies', show: 'series', live: 'liveTV' };
 /** Release year and rating mean nothing for a channel. */
 export const sortsFor = (type: string) => type === 'live' ? ['new', 'az'] : ['new', 'year', 'rating', 'az'];
 export const homeRows = (data: RecordData): HomeRow[] => Array.isArray(data.homeRows) ? data.homeRows : DEFAULTS;
 export const isAutomatic = (row: HomeRow) => AUTOMATIC.includes(row.id);
-const sameSource = (a: HomeRow, b: HomeRow) => a.t === b.t && (a.g || '') === (b.g || '') && a.sort === b.sort;
+const sameSource = (a: HomeRow, b: HomeRow) => a.t === b.t && (a.g || '') === (b.g || '') && a.sort === b.sort && !a.mine === !b.mine;
 /** The name chosen, the page's own title for an original list, else what the list holds. */
 export function rowName(row: HomeRow, t: (id: string) => string): string {
   if (row.name) return row.name;
   const original = DEFAULTS.find(d => d.id === row.id);
   if (original && (isAutomatic(row) || sameSource(row, original))) return t(row.id);
+  if (row.mine) return row.t === 'live' ? t(mineLabel(row.t)) : `${t(mineLabel(row.t))} · ${t(typeLabel[row.t!])}`;
   return row.g || `${t(typeLabel[row.t!])} · ${t('sort.' + row.sort)}`;
 }
 export function moveRow(rows: HomeRow[], id: string, step: number): HomeRow[] {

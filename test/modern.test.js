@@ -134,6 +134,7 @@ test('Modern home lists are checked whole, belong to one profile and leave Legac
   const row = { id: 'list-1', name: '  Films récents  ', t: 'movie', g: 'FR | Action', sort: 'new', extra: 1 };
   assert.equal(cleanHomeRows(null), null);
   assert.deepEqual(cleanHomeRows([{ id: 'recommended', name: 'x' }, row]), [{ id: 'recommended' }, { id: 'list-1', name: 'Films récents', t: 'movie', g: 'FR | Action', sort: 'new' }]);
+  assert.deepEqual(cleanHomeRows([{ ...row, t: 'live', mine: true }])[0], { id: 'list-1', name: 'Films récents', t: 'live', g: '', sort: 'new', mine: true });
   for (const bad of [undefined, {}, [null], [row, row], [{ ...row, id: '../x' }], [{ ...row, t: 'episode' }], [{ ...row, sort: 'random' }], Array.from({ length: LIMIT + 1 }, (_, i) => ({ ...row, id: 'l' + i }))]) assert.throws(() => cleanHomeRows(bad), { status: 400 });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modern-home-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const data = new UserData(dir);

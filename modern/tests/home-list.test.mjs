@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 const bundle = await build({ entryPoints: ['src/home-list.ts'], bundle: true, write: false, platform: 'browser', format: 'esm' });
-const { homeRows, rowName, moveRow, removeRow, putRow, newRowId, sortsFor, DEFAULTS } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+const { homeRows, rowName, moveRow, removeRow, putRow, newRowId, sortsFor, mineKeys, DEFAULTS } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 const t = id => `<${id}>`, ids = rows => rows.map(r => r.id);
 test('a profile without its own lists follows the original ones; an emptied home page stays empty', () => {
   assert.deepEqual(homeRows({}), DEFAULTS); assert.deepEqual(homeRows({ homeRows: null }), DEFAULTS); assert.deepEqual(homeRows({ homeRows: [] }), []);
@@ -19,5 +19,10 @@ test('names follow the choice, the original title, then what the list holds', ()
   assert.equal(rowName(DEFAULTS[3], t), '<topMovies>'); assert.equal(rowName({ id: 'recommended' }, t), '<recommended>');
   assert.equal(rowName({ ...DEFAULTS[3], g: 'Comedy' }, t), 'Comedy');
   assert.equal(rowName({ id: 'x', t: 'movie', g: '', sort: 'new' }, t), '<movies> · <sort.new>');
+});
+test('favourites and My List have their own name and contents', () => {
+  assert.equal(rowName({ id: 'x', t: 'live', g: '', sort: 'new', mine: true }, t), '<catalog.favourites>'); assert.equal(rowName({ id: 'x', t: 'show', g: '', sort: 'new', mine: true }, t), '<myList> · <series>');
+  assert.equal(rowName({ ...DEFAULTS[2], mine: true }, t), '<catalog.favourites>');
+  assert.deepEqual(mineKeys({ favs: ['c'], list: ['m'] }, 'live'), ['c']); assert.deepEqual(mineKeys({ list: ['m'] }, 'movie'), ['m']); assert.deepEqual(mineKeys({}, 'movie'), []);
 });
 test('channels are not offered a release year or a rating', () => { assert.deepEqual(sortsFor('live'), ['new', 'az']); assert.ok(sortsFor('movie').includes('year')); });

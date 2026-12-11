@@ -77,7 +77,7 @@ export function browse(ctx: Context, view: HTMLElement, kind: string, params: UR
   tools.append(select('sort', [{ value: 'new', label: 'sort.new' }, ...(type === 'movie' || type === 'show' ? [{ value: 'year', label: 'sort.year' }] : []), { value: 'az', label: 'sort.az' }, { value: 'rating', label: 'sort.rating' }], sort, v => { sort = v; return load(); }));
   const onlyFavourites = kind === 'live' ? button('catalog.favourites', () => { favourites = !favourites; return load(); }, 'heart', 'catalog-favourites') : undefined;
   if (onlyFavourites) tools.append(onlyFavourites);
-  if (['movies', 'series', 'live'].includes(kind)) tools.append(button('homeRows.addThis', () => editHomeRow(ctx, { t: type, g: group, sort }), 'home', 'catalog-to-home'));
+  if (['movies', 'series', 'live'].includes(kind)) tools.append(button('homeRows.addThis', () => editHomeRow(ctx, { t: type, g: group, sort, mine: favourites || undefined }), 'home', 'catalog-to-home'));
   function load(): Promise<void> { const job = loadResult(); latestLoad = job; return job; }
   async function loadResult(): Promise<void> {
     writeBrowseState(ctx.me.id, statePage, { group, sort, search: search.value, favourites });
