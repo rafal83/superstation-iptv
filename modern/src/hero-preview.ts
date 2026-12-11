@@ -6,7 +6,7 @@ import type { Context } from './context';
 import type { Item } from './types';
 import { youtubeAPI, youtubeEmbed } from './youtube';
 // Only the featured title gets a player; sound is requested unless the viewer muted it.
-export function heroPreview(ctx: Context, hero: HTMLElement, featured: Item) {
+export function heroPreview(ctx: Context, hero: HTMLElement, featured: Item, found?: () => void) {
   if (ctx.settings.off?.trailers) return;
   const [playing, setPlaying] = createSignal(false), [muted, setMuted] = createSignal(!!ctx.personal.read().prefs.muted);
   let player: any, id = '', wanted = false, manual = false, visible = true, stopped = false, busy = false, version = 0;
@@ -43,7 +43,7 @@ export function heroPreview(ctx: Context, hero: HTMLElement, featured: Item) {
   async function find() {
     destroy(); id = ''; controls.hidden = true; userPaused = false; manual = false; wanted = false;
     const selected = locale(), ticket = version;
-    try { const trailers = await api(`/api/trailers?k=${key(featured.k)}&locale=${key(selected)}`, undefined, 'GET', ctx.signal); if (stopped || ticket !== version || selected !== locale()) return; const value = trailers[featured.k]?.v; if (!/^[\w-]{11}$/.test(value || '')) return; id = value; controls.hidden = false; schedule(); } catch { /* The poster remains usable when the trailer is unavailable. */ }
+    try { const trailers = await api(`/api/trailers?k=${key(featured.k)}&locale=${key(selected)}`, undefined, 'GET', ctx.signal); if (stopped || ticket !== version || selected !== locale()) return; const value = trailers[featured.k]?.v; if (!/^[\w-]{11}$/.test(value || '')) return; id = value; controls.hidden = false; found?.(); schedule(); } catch { /* The poster remains usable when the trailer is unavailable. */ }
   }
   const observer = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(entries => { visible = entries[0].isIntersecting && entries[0].intersectionRatio >= .35; if (visible && !manual && !userPaused) schedule(); sync(); }, { threshold: .35 }) : undefined;
   observer?.observe(hero);

@@ -105,12 +105,14 @@ export async function title(ctx: Context, view: HTMLElement, id: string) {
     const first = item.t === 'show' ? item.episodes?.find(e => !ctx.data.progress?.[e.k]?.w) || item.episodes?.[0] : item;
     let promoted = false;
     const watch = () => { if (!first) return; promoted = true; if (ctx.player.previewing && ctx.player.item?.k === first.k) ctx.player.promote(); else return ctx.player.play(first); };
+    // Providers often omit the trailer; the server may still find one, which the background preview looks up.
+    const trailer = button('trailer', () => openTrailer(ctx, item), 'play', 'glass'); trailer.hidden = !item.tr;
     const actions = el('div', { class: 'actions' }, first ? button(isLive(first) ? 'watchLive' : ctx.data.progress?.[first.k]?.p ? 'resume' : 'play', watch, 'play', 'primary') : null,
       listButton(ctx, item), ratingButton(ctx, item, 1), ratingButton(ctx, item, -1),
       item.t === 'movie' || item.t === 'show' ? seenButton(ctx, item) : null,
       first ? queueButton(ctx, first) : null,
       first ? button('watchParty', async () => { const party = await api('/api/party', { k: first.k, n: first.n, t: first.t, i: first.i }); ctx.go(`party/${party.id}`); }, 'chat', 'glass') : null,
-      item.tr ? button('trailer', () => openTrailer(ctx, item), 'play', 'glass') : null);
+      trailer);
     detail.querySelector('.detail-body')!.append(actions);
     if (isLive(item)) { const feed = programmeFeed(ctx.signal); feed.watch([item]); detail.querySelector('.detail-body')!.insertBefore(programmeInfo(item, () => feed.current(item)), plot); }
     if (item.t === 'live') {
@@ -119,7 +121,7 @@ export async function title(ctx: Context, view: HTMLElement, id: string) {
       const visibility = () => { if (ctx.player.previewing && ctx.player.item?.k === item.k && document.hidden) void ctx.player.stop(); else if (!document.hidden) start(); };
       document.addEventListener('visibilitychange', visibility);
       onCleanup(() => { clearTimeout(timer); document.removeEventListener('visibilitychange', visibility); if (ctx.player.previewing && ctx.player.item?.k === item.k) void ctx.player.stop(); });
-    } else if (item.t === 'movie' || item.t === 'show') heroPreview(ctx, detail, item);
+    } else if (item.t === 'movie' || item.t === 'show') heroPreview(ctx, detail, item, () => { trailer.hidden = false; });
     const secondary = el('div', { class: 'detail-extra' }); view.append(secondary); let updateEpisodes: ((items: Item[]) => void) | undefined; let selectedSeason: number | undefined;
     if (item.cast) secondary.append(field('castMembers', el('p', { content: item.cast }))); if (item.dir) secondary.append(field('director', el('p', { content: item.dir })));
     if (item.t === 'show' && item.episodes?.length) {
