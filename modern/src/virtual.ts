@@ -10,16 +10,23 @@ export type Slice = (start: number, length: number) => Promise<Item[]>;
 export interface ListOptions { id: string; total: number; slice: Slice; open: (item: Item) => void; horizontal?: boolean; progress?: Record<string, any>; channel?: boolean; wide?: boolean; imageWidth?: number }
 export function image(url: string, width = 342, pageProtocol = typeof location !== 'undefined' ? location.protocol : 'http:') {
   if (!url || !/^(https?:|\/api\/|\/brand-icon|\/icon)/.test(url)) return '';
-  if (/image\.tmdb\.org/.test(url)) return url.replace(/^http:/i, 'https:').replace(/\/w\d+\//, `/w${[185, 342, 500, 780].find(size => width <= size) || 1280}/`);
+  if (/image\.tmdb\.org/.test(url)) return url.replace(/^http:/i, 'https:').replace(/\/t\/p\/[^/]+\//, `/t/p/w${[185, 342, 500, 780].find(size => width <= size) || 1280}/`);
   if (pageProtocol === 'https:' && /^http:\/\//i.test(url)) return '/api/img?u=' + encodeURIComponent(url);
   return url;
+}
+/** A picture that moves on to the next address when one is missing or deleted; `none` runs when all of them failed. */
+export function picture(urls: (string | undefined)[], width: number, none: () => void) {
+  const left = [...new Set(urls.map(url => image(url || '', width)).filter(Boolean))];
+  if (!left.length) { none(); return null; }
+  const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+  img.onerror = () => { const next = left.shift(); if (next) img.src = next; else { img.remove(); none(); } };
+  img.src = left.shift()!; return img;
 }
 export function card(item: Item, index: number, options: ListOptions, programmes?: ReturnType<typeof programmeFeed>) {
   const a = el('button', { type: 'button', class: 'poster' + (options.channel ? ' channel' : options.wide ? ' wide' : ''), 'data-index': index, 'data-focus-id': item.k, onclick: () => options.open(item) });
   const art = el('div', { class: 'poster-art' });
   if (options.wide && !options.channel) landscapeArt(art, item, url => image(url, Math.round((options.imageWidth || 300) * Math.min(window.devicePixelRatio || 1, 2))));
-  else if (item.i) { const img = el('img', { src: image(item.i, Math.min(342, Math.round((options.imageWidth || 185) * Math.min(window.devicePixelRatio || 1, 2)))), alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }); img.onerror = () => { img.remove(); art.classList.add('missing'); }; art.append(img); }
-  else art.classList.add('missing');
+  else { const img = picture([item.i, item.i2], Math.min(342, Math.round((options.imageWidth || 185) * Math.min(window.devicePixelRatio || 1, 2))), () => art.classList.add('missing')); if (img) art.append(img); }
   if (!options.wide || options.channel) art.append(el('span', { class: 'poster-initial', content: item.n.slice(0, 1) }));
   const p = options.progress?.[item.k]; if (!isLive(item) && p?.p && p?.d) { const progress = el('progress', { max: 1, value: p.p / p.d }); art.append(progress); }
   a.setAttribute('aria-label', item.n); a.append(art); if (options.wide && !options.channel) return a;

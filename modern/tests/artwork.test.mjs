@@ -28,6 +28,8 @@ test('a failed request falls back to plain pictures and is tried again next time
 });
 
 test('pictures are asked for at the size they are shown, up to a full banner', () => {
+  assert.equal(image('http://image.tmdb.org/t/p/w600_and_h900_bestv2/x.jpg', 500), 'https://image.tmdb.org/t/p/w500/x.jpg', 'a portrait crop asked for by a provider is undone');
+  assert.equal(image('https://image.tmdb.org/t/p/original/x.jpg', 300), 'https://image.tmdb.org/t/p/w342/x.jpg');
   const size = width => /\/w(\d+)\//.exec(image('http://image.tmdb.org/t/p/w1280/x.jpg', width))[1];
   assert.deepEqual([150, 300, 480, 600, 1280].map(size), ['185', '342', '500', '780', '1280']);
 });

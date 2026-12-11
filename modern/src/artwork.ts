@@ -65,16 +65,19 @@ export function titleArt(heading: HTMLElement, item: Item) {
 }
 /** Fills a 16:9 card: the picture that carries its title, else the backdrop with the title's lettering (or words) on it. */
 export function landscapeArt(host: HTMLElement, item: Item, image: (url: string) => string) {
+  const own = [...new Set([item.bd, item.i, item.i2].map(url => image(url || '')).filter(Boolean))];
   const name = item.t === 'episode' ? item.n.replace(/ S\d+E\d+.*$/, '') : item.n;
   let shown: Artwork | undefined;
-  const picture = (src: string, failed: () => void) => { const img = el('img', { class: 'poster-picture', alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }); img.onerror = () => { img.remove(); failed(); }; img.src = src; return img; };
+  const picture = (src: string, failed: () => void) => { const img = el('img', { class: 'poster-picture', alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }); img.onerror = () => { if (img.parentNode !== host) return; img.remove(); failed(); }; img.src = src; return img; };
   const show = (art: Artwork) => {
     if (shown && shown.wide === art.wide && shown.logo === art.logo) return; shown = art;
     for (const old of Array.from(host.querySelectorAll('.poster-picture,.poster-name'))) old.remove();
-    const wide = image(art.wide), plain = image(item.bd || item.i || ''), nodes: HTMLElement[] = [];
+    const wide = image(art.wide), nodes: HTMLElement[] = [];
     if (wide) nodes.push(picture(wide, () => show({ wide: '', logo: art.logo })));
     else {
-      if (plain) nodes.push(picture(plain, () => {}));
+      // The title's own pictures, one after the other: a provider's may be gone.
+      const next = (index: number): HTMLElement | undefined => own[index] ? picture(own[index], () => { const other = next(index + 1); if (other) host.prepend(other); }) : undefined;
+      const first = next(0); if (first) nodes.push(first);
       const label = el('span', { class: 'poster-name', content: name });
       if (art.logo) lettering(image(art.logo), logo => label.replaceChildren(logo));
       nodes.push(label);

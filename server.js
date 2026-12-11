@@ -1228,6 +1228,7 @@ function withEpisodeMeta(show, list) {
     if (t && plainEpTitle(o.et, show)) out.et = t;
     if (plot && !o.plot) out.plot = plot.slice(0, 400);
     if (still && (!o.i || o.i === show.logo || o.i === show.poster)) out.i = still;
+    else if (still && still !== o.i) out.i2 = still; // (providers delete their own pictures: devices show this one instead)
     if (air) out.air = air;
     if (mins && !o.d) out.d = mins * 60;
     if (r && !o.r) out.r = r;

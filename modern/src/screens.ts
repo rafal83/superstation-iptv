@@ -2,7 +2,7 @@ import { createEffect, getOwner, onCleanup, runWithOwner } from 'solid-js';
 import { api, key, cookie, setCookie } from './api';
 import { el, button, link, tr, live, field, select, modal, confirm, prompt, notice, notifyError, icon } from './dom';
 import { t, plural, locale, date, clock, duration, number, changeLanguage, languages, onLanguage, message } from './i18n';
-import { virtualList, image } from './virtual';
+import { virtualList, image, picture } from './virtual';
 import type { Context } from './context';
 import type { Item, RecordData } from './types';
 import { adminScreen } from './settings';
@@ -165,8 +165,11 @@ export async function title(ctx: Context, view: HTMLElement, id: string) {
         const eps = item.episodes, seasons = [...new Set(eps.map(e => e.s || 1))], episodes = el('div', { class: 'episodes' });
         const draw = (s: number) => { episodes.replaceChildren(); for (const ep of eps.filter(e => (e.s || 1) === s)) {
           const p = ctx.data.progress?.[ep.k], seen = !!p?.w, fraction = seen ? 1 : p?.p && p?.d ? p.p / p.d : 0;
+          // TMDB's still first: providers delete theirs, or ask for a portrait crop. Then theirs, then the series' own picture.
+          const art = el('div', { class: 'episode-art' }), still = picture([ep.i2, ep.i, item.bd], 500, () => art.prepend(icon('play')));
+          if (still) art.append(still); if (fraction) art.append(el('progress', { max: 1, value: fraction }));
           episodes.append(el('button', { type: 'button', class: 'episode', 'data-focus-id': ep.k, 'aria-label': `${ep.e ? ep.e + '. ' : ''}${ep.et || ep.n}`, onclick: () => ctx.player.play(ep) },
-            el('div', { class: 'episode-art' }, ep.i ? el('img', { src: image(ep.i, 500), alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }) : icon('play'), fraction ? el('progress', { max: 1, value: fraction }) : null),
+            art,
             el('h3', { content: `${ep.e ? ep.e + '. ' : ''}${ep.et || ep.n}` }), ep.plot ? el('p', { content: ep.plot }) : null,
             live(() => [ep.d ? duration(ep.d) : '', ep.air ? date(Date.parse(ep.air)) : ''].filter(Boolean).join(' · '))));
         } };
