@@ -27,3 +27,18 @@ test('keeps only used channels in memory, still knows the others, reads them bac
   assert.strictEqual(e.idx.programmes.has('b.us'), false);
   assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'g1.json'), 'utf8')).programmes['b.us']);
 });
+
+test('a guide id the provider puts on unrelated channels only counts for the channel it names', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epg-'));
+  const now = Date.now(), prog = (t) => [{ s: now - 1800e3, e: now + 1800e3, t }];
+  fs.writeFileSync(path.join(dir, 'g.json'), JSON.stringify({ channels: { 'Studio_Comedy.fr': { names: ['FR:Canal+Foot.SD'] }, 'France3.fr': { names: ['France 3'] }, 'Syfy.fr': { names: ['Syfy'] } }, programmes: { 'Studio_Comedy.fr': prog('Comedy'), 'France3.fr': prog('Regional'), 'Syfy.fr': prog('Sci-fi') } }));
+  const e = new Epg(dir);
+  const chans = [['FR:Planet+.QHD', 'Studio_Comedy.fr'], ['FR:Planet.Ci.HD', 'Studio_Comedy.fr'], ['FR:Syfy.SD', 'Studio_Comedy.fr'], ['FR:Canal+Foot.QHD', 'Studio_Comedy.fr'], ['FR:Planet+.HD', 'Studio_Comedy.fr'],
+    ['France 3 Alpes', 'France3.fr'], ['France 3 Alsace', 'France3.fr'], ['France 3 Corse', 'France3.fr'], ['TF1 HD', 'TF1.fr'], ['TF1 4K', 'TF1.fr']].map(([name, tvgId]) => ({ name, tvgId }));
+  const crowded = e.crowded(chans);
+  assert.deepStrictEqual([...crowded].sort(), ['France3.fr', 'Studio_Comedy.fr'], 'one channel in several qualities is not a crowd');
+  assert.strictEqual(e.agrees('Studio_Comedy.fr', 'FR:Planet+.QHD'), false);
+  assert.strictEqual(e.agrees('Studio_Comedy.fr', 'FR:Canal+Foot.QHD'), true, 'the channel the guide names keeps it');
+  assert.strictEqual(e.agrees('France3.fr', 'France 3 Alpes'), true, 'regional editions keep the national listings');
+  assert.strictEqual(e.resolve({ tvgId: '', name: 'Syfy' }), 'Syfy.fr', 'left to its name, a channel finds its own guide');
+});

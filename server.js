@@ -1611,7 +1611,8 @@ route('GET', '/api/epg/why/:k', (req, res, p, q, ctx) => {
   }
   if (!guides.length && !epg.stats().channels) return out('no-guide', 'No TV guide has been added to this server yet, so no channel has listings.', 'Admin → TV guides → add your provider’s guide address, or use “Find guides”.');
   if (failed.length && failed.length === guides.length) return out('failed', 'The TV guide couldn’t be downloaded' + (admin ? ' (' + String(failed[0].status.error || 'unknown error').slice(0, 120) + ')' : '') + ', so there are no listings right now.', 'Admin → TV guides → Refresh, or check the guide’s address.');
-  const id = epg.resolve({ epgOverride: it.eo, tvgId: it.tvgId, tvgName: it.tvgName, name: it._o ? it._o.n : it.n });
+  const id = epg.resolve({ epgOverride: it.eo, tvgId: it._eg ? '' : it.tvgId, tvgName: it.tvgName, name: it._o ? it._o.n : it.n });
+  if (it._eg && !id) return out('shared-id', 'The provider gives this channel the same guide name as several other channels' + (admin ? ' (“' + String(it._eg).slice(0, 60) + '”)' : '') + ', so those listings belong to another channel and are not shown. The channel itself still plays.', 'Admin → Lists → edit channels → pick its guide channel by hand, or add a guide that covers it (“Find guides”).');
   if (id) return out('empty', 'A guide lists this channel but has no programmes for it — the guide’s provider sends none.', 'Admin → Lists → edit channels → pick another guide channel for it, or add a second guide.');
   return out('no-match', 'None of the ' + (guides.length || 'added') + ' TV guide' + (guides.length === 1 ? '' : 's') + ' carr' + (guides.length === 1 ? 'ies' : 'y') + ' this channel' + (it.tvgId ? (admin ? ' (the provider calls it “' + String(it.tvgId).slice(0, 60) + '”)' : '') : ' (the provider gave it no guide name)') + '. The channel itself still plays.', 'Admin → Lists → edit channels → pick its guide channel by hand, or add a guide that covers it (“Find guides”).');
 }, 'site');

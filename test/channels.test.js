@@ -201,3 +201,19 @@ test('the server enforces locks and applies channel edits', { timeout: 60000 }, 
     pl.close();
   }
 });
+
+test('channels sharing a guide id with unrelated ones get no one else\'s programmes; the admin\'s pick still wins', () => {
+  const dir = tmp(), now = Date.now(), prog = (t) => [{ s: now - 1800e3, e: now + 1800e3, t }];
+  fs.writeFileSync(path.join(dir, 'g.json'), JSON.stringify({ channels: { 'Studio_Comedy.fr': { names: ['Canal+ Foot'] }, 'Syfy.fr': { names: ['Syfy'] } }, programmes: { 'Studio_Comedy.fr': prog('Comedy'), 'Syfy.fr': prog('Sci-fi') } }));
+  const epg = new Epg(dir), ov = new Overrides(tmp());
+  const items = ['Planete+', 'Planete CI', 'Syfy', 'Canal+ Foot'].map((n) => chan(n, { tvgId: 'Studio_Comedy.fr' }));
+  let c = catalog(items, ov, epg);
+  const by = (n) => c.items.find((i) => i.n === n);
+  assert.strictEqual(by('Planete+').epg, undefined);
+  assert.strictEqual(by('Planete CI').epg, undefined);
+  assert.strictEqual(by('Syfy').epg, 'Syfy.fr', 'found by its own name');
+  assert.strictEqual(by('Canal+ Foot').epg, 'Studio_Comedy.fr', 'the channel the guide names keeps it');
+  ov.set(by('Planete+').k, { eo: 'Studio_Comedy.fr' });
+  c = catalog(items, ov, epg);
+  assert.strictEqual(by('Planete+').epg, 'Studio_Comedy.fr');
+});
