@@ -90,11 +90,10 @@ export class Navigation {
         return;
       }
       const direct = !player.classList.contains('controls-visible') || document.activeElement === player;
-      // On a channel the arrows belong to the channels; OK brings the controls.
-      if (direct && player.dataset.zaps === 'true' && direction >= 0) {
+      // On a channel the arrows reach the controls as on a film; CH+/CH- change channel and OK opens the channel list.
+      if (direct && player.dataset.zaps === 'true' && name === 'Enter') {
         e.preventDefault(); e.stopImmediatePropagation();
-        if (direction > 1) { if (!e.repeat) player.dispatchEvent(new Event('player-channels')); }
-        else if (!e.repeat || performance.now() - this.lastPress >= 160) { this.lastPress = performance.now(); player.dispatchEvent(new CustomEvent('player-zap', { detail: direction === 0 ? 1 : -1 })); }
+        if (!e.repeat) player.dispatchEvent(new Event('player-channels'));
         return;
       }
       player.dispatchEvent(new Event('player-activity'));

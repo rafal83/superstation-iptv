@@ -122,3 +122,10 @@
 - Sources: each way of playing a copy is tried once, then the server tests the other copies together and the first working one plays. A source that stays silent for 20 seconds (40 through the server) counts as failed. Busy copies are never taken, and a background preview never changes source.
 - Rejected: Skipping at a guessed time before the end, opening each channel passed while zapping, and a list of every channel on the page.
 - Rests on: Unit tests, and browser walks with a local test file in place of every stream (working, dead and silent sources, 120 presses down the channel list, full screen, mini player, 390x800, 933x521 and 1920x1080). No real stream of each format was replayed for this change.
+
+## 2026-12-12 · On a channel the arrows reach the controls
+- Decided by: User, after using it on the TV (the arrows changed channel or opened the list, and the buttons could not be reached).
+- Why: The controls were only reachable with OK, which nobody guesses; right after a channel change the arrows still changed channel although the controls were showing.
+- Now: the arrows behave as on a film (Down reaches Play/Pause or the last bottom button used, never a remembered top button). CH+/CH- change channel, OK opens the channel list while the controls are hidden, and the bottom row keeps next channel, previous channel and the channel list.
+- Replaces: "Channels" in the entry of 2026-12-11, where Up/Down changed channel and Left/Right opened the list.
+- Rests on: A browser walk with a local test file in place of the stream (arrows, OK, CH+, the Channels button, the zap-then-Down case) and the film flow run again.

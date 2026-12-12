@@ -161,7 +161,8 @@ export class Player {
       else if (mini) this.layer.classList.add('mini');
       else { document.body.classList.add('is-playing'); this.layer.focus(); }
       this.layer.addEventListener('pointermove', () => this.showControls()); this.layer.addEventListener('focusin', e => { if (e.target !== this.layer && !(e.target as HTMLElement).closest('.player-cue')) this.showControls(); });
-      this.layer.addEventListener('player-wake', e => { this.showControls(true); if ((e as CustomEvent).detail === 'timeline' && !seek.hidden) seek.focus(); });
+      // Down always reaches the bottom row: the last button used there, else Play/Pause, never a remembered top button.
+      this.layer.addEventListener('player-wake', e => { const where = (e as CustomEvent).detail; this.showControls(true); if (where === 'timeline' && !seek.hidden) seek.focus(); else if (where === 'controls' && !(document.activeElement as HTMLElement)?.closest('.player-buttons')) this.layer?.querySelector<HTMLElement>('[data-control=playPause]')?.focus({ preventScroll: true }); });
       this.layer.addEventListener('player-activity', () => this.showControls());
       this.layer.addEventListener('player-seek', e => { void this.seek(this.position + Number((e as CustomEvent).detail)).catch(notifyError); this.showControls(); });
       this.layer.addEventListener('player-expand', () => this.expand());
