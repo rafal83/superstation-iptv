@@ -135,3 +135,10 @@
 - Why: Providers write "Paris.Premiere", "France2", "beIN:Sport2.QHD", "NEW:Al.Jazeera", "MBC:MBC1"; the player only showed the name small with "Live" under it, and the programme was at the bottom.
 - Now: the server tidies channel names (dots and underscores become spaces, a number glued to a word is set apart, "QHD"/"QSD" go, shelf tags such as NEW:/KID: go, a brand tag repeated in the name goes, "Canal+Sport" becomes "Canal+ Sport"; names in capitals such as TF1, DAZN2, M6 stay). Copies that differed only by such a tag are one channel with backups (1,040 channels became 906 on the test copy); favourites, history and the admin's channel edits follow through the old keys. On a channel the top of the player shows the logo, the name in large type and the programme on now with its times and progress; it shows again after each channel change.
 - Rests on: Unit tests on real name patterns and on the merge with its old keys, the server tests, a rebuild of the test copy's catalogue (guide links kept for TF1, France 2, France 5, ARTE, Paris Premiere), and browser captures at 1280x720, 1920x1080 and 412x860.
+
+## 2026-12-12 · On a channel Right opens the channel list, OK shows the controls
+- Decided by: User, on the TV ("repasse sur OK pour activer les boutons et droite pour afficher la liste des chaînes").
+- Why: OK is the key people press to bring the controls back; the channel list is easier to guess on the arrow that points to where it opens.
+- Now: controls hidden on a channel, Right (Left in right-to-left languages) opens the channel list; OK, Up, Down and Left show the controls as on a film. Once the controls show, the arrows move along the buttons.
+- Replaces: OK opening the channel list in the entry "On a channel the arrows reach the controls" of the same day.
+- Rests on: The browser walk run again (OK, Right with controls hidden and showing, CH+, the Channels button, Back).

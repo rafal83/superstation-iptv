@@ -90,8 +90,9 @@ export class Navigation {
         return;
       }
       const direct = !player.classList.contains('controls-visible') || document.activeElement === player;
-      // On a channel the arrows reach the controls as on a film; CH+/CH- change channel and OK opens the channel list.
-      if (direct && player.dataset.zaps === 'true' && name === 'Enter') {
+      // On a channel, controls hidden: Right opens the channel list; OK and the other arrows show the controls as on a
+      // film, CH+/CH- change channel.
+      if (direct && player.dataset.zaps === 'true' && direction === (document.documentElement.dir === 'rtl' ? 2 : 3)) {
         e.preventDefault(); e.stopImmediatePropagation();
         if (!e.repeat) player.dispatchEvent(new Event('player-channels'));
         return;
