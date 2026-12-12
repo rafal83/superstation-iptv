@@ -71,6 +71,23 @@ test('names: shelf tags and editions', () => {
   assert.strictEqual(T.tidyVod('The Imax Story').n, 'The Imax Story');
 });
 
+test('channel names as people write them', () => {
+  const cases = { 'Paris.Premiere': 'Paris Premiere', 'France2': 'France 2', 'Canal+360.QHD': 'Canal+360', 'Canal+Live1': 'Canal+ Live 1',
+    'beIN:Sport1.QHD+': 'beIN Sport 1', 'BeIN.MAX2.QSD': 'BeIN MAX2', 'MBC:MBC1': 'MBC1', 'NEW:Al.Jazeera': 'Al Jazeera', 'KID:Cartoon.Network': 'Cartoon Network',
+    'Al_Jazeera.Doc': 'Al Jazeera Doc', 'Nickelodeon4Teen': 'Nickelodeon4Teen', 'TF1': 'TF1', 'DAZN2': 'DAZN2', 'M6': 'M6', 'OCS.US+24': 'OCS US+24', 'Planet+': 'Planet+', 'HD': 'HD', 'Radio 2.0': 'Radio 2.0' };
+  for (const [raw, want] of Object.entries(cases)) assert.strictEqual(T.tidyChannel(raw), want, raw);
+});
+
+test('channels that differ only by a quality tag are one channel; saved things on the old names move over', () => {
+  const c = catalog([{ id: 'A', items: [live('Sky.Sports2', 'Sport'), live('Sky.Sports2.QHD', 'Sport'), live('NEW:Al.Jazeera', 'News')] }]);
+  const names = of(c, 'live').map((x) => x.n).sort();
+  assert.deepStrictEqual(names, ['Al Jazeera', 'Sky Sports 2']);
+  const sky = of(c, 'live').find((x) => x.n === 'Sky Sports 2'), news = of(c, 'live').find((x) => x.n === 'Al Jazeera');
+  assert.strictEqual(sky.alts.length, 1, 'the QHD copy is its backup');
+  const to = [...c.renamed.values()];
+  assert.ok(to.includes(sky.k) && to.includes(news.k), 'old keys lead to the new ones');
+});
+
 test('patterns from real lists: country tags, "_msub", numbered event channels', () => {
   const c = catalog([
     { id: 'A', items: [show('The Office (US)', '|EN| COMEDY'), show('The Office (UK)', '|EN| COMEDY'), show('Prison Break (2005)_msub', '|MULTI| ✪ ENGLISH MULTISUB'),
