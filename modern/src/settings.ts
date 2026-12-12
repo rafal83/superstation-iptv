@@ -62,8 +62,9 @@ export async function adminScreen(ctx: Context, view: HTMLElement, tab: string) 
         }
         case 'guides': {
           if (!data.manager) content.append(button('guideSources.add', () => modal('guideSources.add', (body, close) => { body.append(form([{ name: 'name', label: 'name' }, { name: 'url', label: 'url', type: 'url', required: true }], {}, async spec => { await api('/api/admin/guides', spec); close(); ctx.refresh(); })); }), 'list', 'primary'));
-          for (const g of data.guides) content.append(el('section', { class: 'panel' }, el('h2', { content: g.name }), el('p', { class: 'muted', content: g.status?.error || '' }), button('refresh', () => api(`/api/admin/guides/${key(g.id)}/refresh`, {}).then(() => notice('refresh.started'))),
-            !data.manager ? jsonEditor('advanced.guide', g, patch => api(`/api/admin/guides/${key(g.id)}`, patch, 'PUT')) : null,
+          // The address and where the guide came from are facts, not settings: only the name and whether it is used change.
+          for (const g of data.guides) content.append(el('section', { class: 'panel' }, el('h2', { content: g.name }), el('p', { class: 'muted guide-address', content: g.url || '' }), g.auto ? el('p', { class: 'muted', text: 'guideSources.fromList' }) : null, el('p', { class: 'muted', content: g.status?.error || '' }), button('refresh', () => api(`/api/admin/guides/${key(g.id)}/refresh`, {}).then(() => notice('refresh.started'))),
+            !data.manager ? jsonEditor('advanced.guide', { name: g.name, enabled: g.enabled !== false }, patch => api(`/api/admin/guides/${key(g.id)}`, patch, 'PUT').then(ctx.refresh)) : null,
             !data.manager ? button('delete', async () => { if (await confirm()) await api(`/api/admin/guides/${key(g.id)}`, undefined, 'DELETE').then(ctx.refresh); }) : null)); break;
         }
         case 'profiles': {

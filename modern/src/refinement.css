@@ -583,3 +583,6 @@ button.person:hover { background: #1d1d1d; }
   .people { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-height: 620px) { .controls-visible .player-cue { inset-block-end: 200px; } .player-cue { inset-block-end: 32px; } }
+
+/* A guide address is one long word: it wraps instead of widening the panel. */
+.guide-address { overflow-wrap: anywhere; }

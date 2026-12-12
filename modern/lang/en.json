@@ -360,6 +360,7 @@
     "test.started": "Connection test started",
     "test.result": "Connection test results",
     "test.sent": "Test sent",
+    "guideSources.fromList": "Comes with a provider’s list",
     "guideSources.add": "Add a TV guide",
     "profiles.add": "Add a profile",
     "pin": "PIN",
