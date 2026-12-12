@@ -42,3 +42,17 @@ test('a guide id the provider puts on unrelated channels only counts for the cha
   assert.strictEqual(e.agrees('France3.fr', 'France 3 Alpes'), true, 'regional editions keep the national listings');
   assert.strictEqual(e.resolve({ tvgId: '', name: 'Syfy' }), 'Syfy.fr', 'left to its name, a channel finds its own guide');
 });
+
+test('a name spelt another way or with its country and quality still finds its guide, never one of another country', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epg-'));
+  const now = Date.now(), prog = (t) => [{ s: now - 1800e3, e: now + 1800e3, t }];
+  const ids = { 'PlanetePlus.fr': 'Planete+', 'ScienceEtVieTV.fr': 'Science et Vie TV', 'Syfy.fr': 'SyFy', 'Eurosport1.fr': 'Eurosport 1', 'Sport1.de': 'Sport 1' };
+  fs.writeFileSync(path.join(dir, 'g.json'), JSON.stringify({ channels: Object.fromEntries(Object.entries(ids).map(([k, n]) => [k, { names: [n] }])), programmes: Object.fromEntries(Object.keys(ids).map((k) => [k, prog(k)])) }));
+  const e = new Epg(dir);
+  assert.strictEqual(e.resolve({ name: 'FR:Planet+.QHD' }), 'PlanetePlus.fr');
+  assert.strictEqual(e.resolve({ name: 'FR:Science&Vie.HD' }), 'ScienceEtVieTV.fr');
+  assert.strictEqual(e.resolve({ name: 'FR:Syfy.4k' }), 'Syfy.fr');
+  assert.strictEqual(e.resolve({ name: 'UK:SYFY' }), null, 'a British channel does not take the French listings');
+  assert.strictEqual(e.resolve({ name: 'UK:Eir.Sport1' }), null, 'nor does a name that only looks alike');
+  assert.strictEqual(e.resolve({ name: 'beIN:Sport1' }), null, 'a package name is not a country to drop');
+});
