@@ -129,3 +129,9 @@
 - Now: the arrows behave as on a film (Down reaches Play/Pause or the last bottom button used, never a remembered top button). CH+/CH- change channel, OK opens the channel list while the controls are hidden, and the bottom row keeps next channel, previous channel and the channel list.
 - Replaces: "Channels" in the entry of 2026-12-11, where Up/Down changed channel and Left/Right opened the list.
 - Rests on: A browser walk with a local test file in place of the stream (arrows, OK, CH+, the Channels button, the zap-then-Down case) and the film flow run again.
+
+## 2026-12-12 · Channel names as people write them, and a channel banner in the player
+- Decided by: User ("on peut améliorer l'affichage du nom de la chaîne ?"), choosing the names themselves and the top of the player.
+- Why: Providers write "Paris.Premiere", "France2", "beIN:Sport2.QHD", "NEW:Al.Jazeera", "MBC:MBC1"; the player only showed the name small with "Live" under it, and the programme was at the bottom.
+- Now: the server tidies channel names (dots and underscores become spaces, a number glued to a word is set apart, "QHD"/"QSD" go, shelf tags such as NEW:/KID: go, a brand tag repeated in the name goes, "Canal+Sport" becomes "Canal+ Sport"; names in capitals such as TF1, DAZN2, M6 stay). Copies that differed only by such a tag are one channel with backups (1,040 channels became 906 on the test copy); favourites, history and the admin's channel edits follow through the old keys. On a channel the top of the player shows the logo, the name in large type and the programme on now with its times and progress; it shows again after each channel change.
+- Rests on: Unit tests on real name patterns and on the merge with its old keys, the server tests, a rebuild of the test copy's catalogue (guide links kept for TF1, France 2, France 5, ARTE, Paris Premiere), and browser captures at 1280x720, 1920x1080 and 412x860.

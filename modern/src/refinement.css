@@ -240,6 +240,19 @@ p { max-width: 72ch; }
 .auth-screen > h1 { font-size: 2.5rem; }
 .profile-card { border-radius: 16px; }
 .player-top strong { font-size: 1.5rem; }
+/* On a channel: its logo and name, then what is on now. */
+.player-top > .player-channel { display: flex; align-items: center; gap: 24px; min-width: 0; }
+.player-channel-logo { flex: none; display: grid; place-items: center; width: 132px; height: 76px; }
+.player-channel-logo img { max-width: 100%; max-height: 100%; object-fit: contain; filter: drop-shadow(0 2px 8px #0009); }
+.player-channel-text { flex: 0 1 auto; width: 30rem; display: grid; gap: 10px; min-width: 0; }
+.player-top .player-channel-text > strong { font-size: 2.25rem; line-height: 1.1; letter-spacing: -.01em; text-wrap: balance; }
+.player-channel .programme-info > strong { font-size: 1.1875rem; color: #f0f0f0; }
+.player-channel .programme-info > span { font-size: .9375rem; color: #c4c4c4; }
+@media (max-width: 700px) {
+  .player-top > .player-channel { gap: 14px; }
+  .player-channel-logo { width: 80px; height: 48px; }
+  .player-top .player-channel-text > strong { font-size: 1.5rem; }
+}
 .player-buttons .button { min-height: 48px; }
 
 /* Selected states express saved data, independently of hover or focus. */

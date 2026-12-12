@@ -100,8 +100,14 @@ export class Player {
       const video = this.video = el('video', { playsinline: true, autoplay: true, preload: 'auto', class: 'video' });
       video.volume = this.prefs().volume ?? 1; video.muted = !!this.prefs().muted;
       const close = button('back', () => this.stop(), 'back', 'icon-button');
+      // On a channel the top says which one and what is on (it shows again after each channel change).
+      const feed = liveStream ? programmeFeed(signal) : undefined; feed?.watch([item]);
+      const logo = liveStream ? picture([item.i, item.i2], 185, () => {}) : null;
+      const heading = feed
+        ? el('div', { class: 'player-channel' }, logo ? el('span', { class: 'player-channel-logo' }, logo) : null, el('div', { class: 'player-channel-text' }, el('strong', { content: item.n }), programmeInfo(item, () => feed.current(item))))
+        : el('div', {}, el('strong', { content: item.et || item.n }), live(() => [item.y, item.d ? duration(item.d) : ''].filter(Boolean).join(' · ')));
       this.layer = el('section', { class: 'player', 'data-focus-scope': 'player', label: 'player', tabindex: -1 }, video,
-        el('div', { class: 'player-top' }, el('div', {}, el('strong', { content: item.et || item.n }), live(() => liveStream ? t('live') : [item.y, item.d ? duration(item.d) : ''].filter(Boolean).join(' · '))), close));
+        el('div', { class: 'player-top' }, heading, close));
       this.layer.dataset.seekable = String(!liveStream);
       const seek = el('input', { type: 'range', min: 0, max: item.d || 100, value: resume, step: 1, label: 'seek', class: 'seek', oninput: () => { this.seek(Number(seek.value)); } });
       seek.hidden = liveStream;
@@ -154,7 +160,7 @@ export class Player {
         !liveStream ? skip(true) : null, time,
         ...channels, sound, audio, subs, quality, sources, casting, fullscreen,
         minimize));
-      if (liveStream) { const feed = programmeFeed(signal); feed.watch([item]); controls.prepend(programmeInfo(item, () => feed.current(item))); createEffect(() => { const p = feed.current(item); ending.hidden = !p; ending.textContent = p ? t('player.endsAt', { time: clock(p.e) }) : ''; }); }
+      if (feed) createEffect(() => { const p = feed.current(item); ending.hidden = !p; ending.textContent = p ? t('player.endsAt', { time: clock(p.e) }) : ''; });
       this.layer.append(controls); (options.host || this.container || document.getElementById('playback')!).append(this.layer);
       this.layer.append(button('player.return', () => this.expand(), 'full', 'mini-return'));
       if (this.previewMode) { this.layer.classList.add('background-player'); this.layer.setAttribute('aria-hidden', 'true'); (this.layer as HTMLElement & { inert: boolean }).inert = true; }
