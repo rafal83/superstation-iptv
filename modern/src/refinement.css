@@ -417,10 +417,13 @@ p { max-width: 72ch; }
 /* Remote input also needs a focus ring on TV engines without :focus-visible support. */
 .remote-navigation a:focus, .remote-navigation button:focus, .remote-navigation input:focus, .remote-navigation select:focus, .remote-navigation textarea:focus, .remote-navigation summary:focus, .remote-navigation [tabindex="0"]:focus { outline: var(--focus-width) solid var(--focus); outline-offset: 4px; }
 .remote-navigation .settings-tab:focus { outline-offset: -3px; background: var(--surface2); }
+/* The menu's ring stays inside its entry: outside, the entry below (the current page's background) covered it. */
+.nav-link:focus-visible, .remote-navigation .nav-link:focus { outline-offset: -4px; }
 .remote-navigation .poster:focus { outline: none; }
 .view:focus, .modal:focus { outline: none; }
 .player:focus { outline: none; }
-.player-buttons { flex-wrap: nowrap; overflow-x: auto; overflow-y: visible; gap: 8px; padding: 12px 4px 4px; margin-inline: -4px; scrollbar-width: none; }
+/* The row scrolls, so it clips: it leaves room for the whole focus ring (width + offset, 8px on a TV) on every side. */
+.player-buttons { flex-wrap: nowrap; overflow-x: auto; overflow-y: visible; gap: 8px; padding: 12px 10px 10px; margin-inline: -10px; margin-block-end: -6px; scrollbar-width: none; }
 .player-buttons > * { flex-shrink: 0; }
 .player-buttons::-webkit-scrollbar { display: none; }
 .player-buttons .button { position: relative; }
