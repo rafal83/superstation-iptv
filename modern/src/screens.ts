@@ -144,7 +144,7 @@ function sections(view: HTMLElement) {
     },
   };
 }
-export async function title(ctx: Context, view: HTMLElement, id: string) {
+export async function title(ctx: Context, view: HTMLElement, id: string, autoplay = false) {
   const item = await ctx.catalog.detail(id, ctx.signal);
   ctx.mount(() => {
     view.replaceChildren(); const owner = getOwner(), film = item.t === 'movie' || item.t === 'show';
@@ -159,6 +159,8 @@ export async function title(ctx: Context, view: HTMLElement, id: string) {
     const watch = () => { if (!first) return; promoted = true; if (ctx.player.previewing && ctx.player.item?.k === first.k) ctx.player.promote(); else return ctx.player.play(first); };
     const started = !!(first && ctx.data.progress?.[first.k]?.p);
     const play = first ? button(isLive(first) ? 'watchLive' : started ? 'resume' : 'play', watch, 'play', 'primary') : null;
+    // Opened from the TV's home screen ("Continue watching"): it plays at once, and Back comes to this page.
+    if (autoplay && first) { history.replaceState(null, '', '#/title/' + encodeURIComponent(id)); void Promise.resolve(watch()).catch(notifyError); }
     if (play && first && item.t === 'show' && first.s && first.e) play.lastElementChild!.replaceWith(live(() => t(started ? 'episode.resume' : 'episode.play', { s: number(first.s!), n: number(first.e!) })));
     // Providers often omit the trailer; the server may still find one, which the background preview looks up.
     const trailer = button('trailer', () => openTrailer(ctx, item), 'clip', 'round'); trailer.hidden = !item.tr;
@@ -362,7 +364,7 @@ export function more(ctx: Context, view: HTMLElement) {
 }
 export const screens: Record<string, (ctx: Context, view: HTMLElement, args: string[], params: URLSearchParams) => unknown> = {
   home, homeRows: (c, v) => homeRowsScreen(c, v), movies: (c, v, _, p) => browse(c, v, 'movies', p), series: (c, v, _, p) => browse(c, v, 'series', p), live: (c, v, _, p) => browse(c, v, 'live', p), radio: (c, v, _, p) => browse(c, v, 'radio', p), search: (c, v, _, p) => browse(c, v, 'search', p), mine: (c, v, _, p) => browse(c, v, 'mine', p),
-  person: (c, v, a, p) => person(c, v, a[0], p), title: (c, v, a) => title(c, v, a[0]), channel: (c, v, a) => title(c, v, a[0]), guide: (c, v, _, p) => guide(c, v, p), recordings, remote,
+  person: (c, v, a, p) => person(c, v, a[0], p), title: (c, v, a, p) => title(c, v, a[0], p.get('play') === '1'), channel: (c, v, a) => title(c, v, a[0]), guide: (c, v, _, p) => guide(c, v, p), recordings, remote,
   messages: (c, v, a) => social(c, v, 'messages', a[0]), parties: (c, v) => social(c, v, 'parties'), party: (c, v, a) => party(c, v, a[0]), sharedLists: (c, v) => social(c, v, 'sharedLists'),
   history: (c, v) => library(c, v, 'history'), queue: (c, v) => library(c, v, 'queue'), wishlist: (c, v) => library(c, v, 'wishlist'), alerts: (c, v) => library(c, v, 'alerts'), viewing: (c, v) => library(c, v, 'viewing'), bookmarks: (c, v) => library(c, v, 'bookmarks'), onlater: (c, v) => library(c, v, 'onlater'),
   multiview, downloads, sports, settings, more, admin: (c, v, a) => adminScreen(c, v, a[0] || 'overview'),

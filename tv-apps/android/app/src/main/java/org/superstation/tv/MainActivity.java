@@ -2,9 +2,11 @@ package org.superstation.tv;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
@@ -34,10 +36,12 @@ import android.widget.Toast;
  *    key TVs send (the page closes a menu, goes back, or, at Home, leaves the app through TvApp.exit()).
  *  - Menu on the remote, or holding Back, asks for the server's address again.
  *  - A video made full screen by the page is shown full screen.
+ *  - What is being watched shows in the TV's own "Continue watching" row (WatchNext); choosing one there opens
+ *    superstation://open/<key>, which plays it here.
  */
 public class MainActivity extends Activity {
-    private static final String PREFS = "app";
-    private static final String KEY_SERVER = "server";
+    static final String PREFS = "app";
+    static final String KEY_SERVER = "server";
 
     private FrameLayout root;
     private WebView web;
@@ -109,9 +113,11 @@ public class MainActivity extends Activity {
             web.restoreState(saved);
         } else {
             String url = prefs().getString(KEY_SERVER, "");
-            if (url.isEmpty()) askAddress(null); else web.loadUrl(url);
+            String link = linkHash(getIntent());
+            if (url.isEmpty()) askAddress(null); else web.loadUrl(link == null ? url : url + "/" + link);
         }
         web.requestFocus();
+        WatchNext.schedule(this);
     }
 
     @Override
@@ -121,7 +127,30 @@ public class MainActivity extends Activity {
         if (applyIntentServer(intent) && web != null) {
             web.loadUrl(prefs().getString(KEY_SERVER, ""));
             web.requestFocus();
+            return;
         }
+        final String link = linkHash(intent), server = prefs().getString(KEY_SERVER, "");
+        if (link == null || web == null || server.isEmpty()) return;
+        leaveFullScreen();
+        // The app's page is open: it goes there (and plays) without loading again. Otherwise the page opens there.
+        String at = web.getUrl();
+        if (at != null && at.startsWith(server)) web.evaluateJavascript("location.hash=" + org.json.JSONObject.quote(link), null);
+        else web.loadUrl(server + "/" + link);
+        web.requestFocus();
+    }
+
+    /** The intent the TV's home screen keeps for one of its "Continue watching" entries. */
+    static Intent openIntent(Context c, String key) {
+        return new Intent(Intent.ACTION_VIEW, Uri.parse("superstation://open/" + Uri.encode(key) + "?play=1")).setClassName(c, MainActivity.class.getName());
+    }
+
+    /** superstation://open/<key> → the page's "#/title/<key>?play=1"; null for any other intent. */
+    static String linkHash(Intent intent) {
+        Uri data = intent == null ? null : intent.getData();
+        if (data == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || !"superstation".equals(data.getScheme()) || !"open".equals(data.getHost())) return null;
+        String key = data.getLastPathSegment();
+        if (key == null || !key.matches("[A-Za-z0-9_:.-]{1,200}")) return null;
+        return "#/title/" + Uri.encode(key) + ("1".equals(data.getQueryParameter("play")) ? "?play=1" : "");
     }
 
     private boolean applyIntentServer(Intent intent) {
@@ -313,6 +342,12 @@ public class MainActivity extends Activity {
         public void changeServer() {
             runOnUiThread(() -> askAddress(null));
         }
+
+        /** Playback stopped, or something was marked seen: the TV's "Continue watching" row follows. */
+        @JavascriptInterface
+        public void watchNextChanged() {
+            WatchNext.soon(MainActivity.this);
+        }
     }
 
     @Override
@@ -355,6 +390,12 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         web.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        WatchNext.soon(this); // (back to the TV's home screen: its row is up to date there)
     }
 
     @Override

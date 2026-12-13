@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- The "Continue watching" row is brought up to date every half hour, also after the TV restarts. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- A TV app: no touch screen needed, shown on the TV home screen. (It also installs on phones and tablets.) -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -30,7 +32,22 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- An entry of the TV's "Continue watching" row: superstation://open/<key>?play=1 plays it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="superstation" android:host="open" />
+            </intent-filter>
         </activity>
+        <!-- Pictures of the "Continue watching" row, read by the home screen (read only; see ArtProvider). -->
+        <provider
+            android:name=".ArtProvider"
+            android:authorities="org.superstation.tv.art"
+            android:exported="true" />
+        <service
+            android:name=".WatchNextJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
             android:name=".RemoteButtonService"
             android:exported="true"

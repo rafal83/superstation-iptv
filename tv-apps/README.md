@@ -46,11 +46,18 @@ Put it on the TV:
 The first time it opens, it asks for your server's address (the one you open in a browser, such as
 `http://192.168.1.20:8080`).
 
-**Updating:** the app is signed with a different key on each build, so remove the old one before installing a newer
-one (it only remembers the server's address). You rarely need to: everything you see is the server's own pages, so
-it's up to date whenever the server is.
+**Continue watching on the TV's home screen** (Android 8 and later, Android TV and Google TV): the films and episodes
+you started, and the next episode of a series you finished one of, show in the home screen's *Continue watching*
+row; choosing one opens the app and plays it. The row follows the profile signed in on the app: it changes when you
+stop watching, when you go back to the home screen, and every half hour (so what you watched on another device shows
+too). Removing one from the row on the TV keeps it out until you watch it again. Google TV doesn't show other rows from
+apps (only Android TV's older home screen did), so that row is the one place there.
 
-**Building it yourself** (a plain Android project with one screen and no libraries): open the `android` folder in
+**Updating:** the app is signed with a different key on each build, so remove the old one before installing a newer
+one (it remembers the server's address and your sign-in). You rarely need to: everything you see is the server's own
+pages, so it's up to date whenever the server is — except for what the app itself does, such as the row above.
+
+**Building it yourself** (a plain Android project with one screen, the *Continue watching* row and no libraries): open the `android` folder in
 Android Studio, let it sync, then *Build → Build APK(s)*. Or on your own copy of this repository on GitHub: *Actions*
 → *Android TV app* → *Run workflow*, and download `superstation-tv` from the run's page.
 

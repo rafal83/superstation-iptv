@@ -1662,6 +1662,14 @@ route('POST', '/api/progress', async (req, res, p, q, ctx) => {
   hub.toProfile(prof.id, 'progress', { k: b.k, rec: value }, ctx.conn);
   return value || {};
 });
+// The TV's own "Continue watching" row (tv-apps/android asks for it): films and episodes started, and next episodes.
+route('GET', '/api/tv/watch-next', async (req, res, p, q, ctx) => {
+  const prof = requireProfile(ctx);
+  const find = (k) => { try { return item(ctx, k); } catch { return null; } };
+  // (A provider slow to list a series' episodes leaves that series out this time, not the whole row.)
+  const episodes = (sk) => Promise.race([catalog.episodes(sk), new Promise((ok) => setTimeout(ok, 4000, []).unref())]);
+  return { items: await require('./lib/watchnext').watchNext(userdata.snapshot(prof.id), { find, episodes }) };
+});
 route('POST', '/api/played', async (req, res, p, q, ctx) => {
   const prof = requireProfile(ctx);
   const b = await readObj(req);
