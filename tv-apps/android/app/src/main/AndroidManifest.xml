@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- The "Continue watching" row is brought up to date every half hour, also after the TV restarts. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Writing that row (the TV's own list of programmes refuses it otherwise; granted at install, nothing is asked). -->
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
     <!-- A TV app: no touch screen needed, shown on the TV home screen. (It also installs on phones and tablets.) -->
     <uses-feature android:name="android.software.leanback" android:required="false" />

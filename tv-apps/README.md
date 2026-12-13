@@ -46,12 +46,13 @@ Put it on the TV:
 The first time it opens, it asks for your server's address (the one you open in a browser, such as
 `http://192.168.1.20:8080`).
 
-**Continue watching on the TV's home screen** (Android 8 and later, Android TV and Google TV): the films and episodes
-you started, and the next episode of a series you finished one of, show in the home screen's *Continue watching*
-row; choosing one opens the app and plays it. The row follows the profile signed in on the app: it changes when you
-stop watching, when you go back to the home screen, and every half hour (so what you watched on another device shows
-too). Removing one from the row on the TV keeps it out until you watch it again. Google TV doesn't show other rows from
-apps (only Android TV's older home screen did), so that row is the one place there.
+**Continue watching on the TV's home screen** (Android 8 and later): the films and episodes you started, and the next
+episode of a series you finished one of, go in the TV's *Play next* / *Continue watching* row; choosing one opens the
+app and plays it. The row follows the profile signed in on the app: it changes when you stop watching, when you go
+back to the home screen, and every half hour (so what you watched on another device shows too). Removing one from the
+row on the TV keeps it out until you watch it again. It shows on Android TV's own home screen and on home screens that
+read that row (such as Projectivy Launcher). **Not on Google TV's:** its *Continue watching* only shows apps Google has
+reviewed and that come from the Play Store (Engage SDK), which an app installed from here can't be.
 
 **Updating:** the app is signed with a different key on each build, so remove the old one before installing a newer
 one (it remembers the server's address and your sign-in). You rarely need to: everything you see is the server's own
