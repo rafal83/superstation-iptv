@@ -3,6 +3,7 @@ import { button, el, live } from './dom';
 import { number, onLanguage, locale, t } from './i18n';
 import { image } from './virtual';
 import { mediaFacts } from './media-facts';
+import { compactRatingsFromItem, renderRatingPills } from './ratings';
 import { artwork, titleArt } from './artwork';
 import { listButton } from './personal-actions';
 import { heroPreview } from './hero-preview';
@@ -21,10 +22,17 @@ export function featuredCarousel(ctx: Context, items: Item[]) {
       const art = el('div', { class: 'hero-art' }), title = el('h1'), setTitle = titleArt(title, item), plot = el('p', { class: 'hero-plot', content: item.plot || '' });
       const initial = image(item.bd || item.i || '', 1280); if (initial) art.style.backgroundImage = `url(${JSON.stringify(initial)})`;
       setTitle(item.n); let facts = mediaFacts(item, true); const rooted = getOwner();
-      const hero = el('div', { class: 'hero' }, art, el('div', { class: 'hero-shade' }), el('div', { class: 'hero-body' }, title, facts, plot,
+      const ratingsBar = el('div', { class: 'hero-ratings', hidden: true });
+      const syncRatings = (source: Item) => {
+        const pills = renderRatingPills(compactRatingsFromItem(source), { interactive: false, compact: true });
+        ratingsBar.replaceChildren(...pills);
+        ratingsBar.hidden = !pills.length;
+      };
+      syncRatings(item);
+      const hero = el('div', { class: 'hero' }, art, el('div', { class: 'hero-shade' }), el('div', { class: 'hero-body' }, title, facts, ratingsBar, plot,
         el('div', { class: 'actions' }, button('play', () => item.t === 'show' ? ctx.open(item) : ctx.player.play(item), 'play', 'primary'), button('moreInfo', () => ctx.open(item), 'info', 'round'), listButton(ctx, item))));
       stage.append(hero); heroPreview(ctx, hero, item);
-      const load = () => { const language = locale(); void ctx.catalog.detail(item.k, ctx.signal).then(d => { if (disposed || language !== locale()) return; setTitle(d.localizedTitle || item.n); runWithOwner(rooted, () => { const next = mediaFacts(d, true); facts.replaceWith(next); facts = next; }); plot.textContent = d.plot || ''; const url = image(d.bd || item.bd || d.i || '', 1280); if (url) art.style.backgroundImage = `url(${JSON.stringify(url)})`; }).catch(() => {}); };
+      const load = () => { const language = locale(); void ctx.catalog.detail(item.k, ctx.signal).then(d => { if (disposed || language !== locale()) return; setTitle(d.localizedTitle || item.n); runWithOwner(rooted, () => { const next = mediaFacts(d, true); facts.replaceWith(next); facts = next; }); syncRatings(d); plot.textContent = d.plot || ''; const url = image(d.bd || item.bd || d.i || '', 1280); if (url) art.style.backgroundImage = `url(${JSON.stringify(url)})`; }).catch(() => {}); };
       load(); onCleanup(onLanguage(load));
       if (direction && !reducedMotion() && art.animate) { const sign = document.documentElement.dir === 'rtl' ? -direction : direction; animation = art.animate([{ transform: `translateX(${sign * 32}px)`, opacity: .5 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: 'cubic-bezier(.16,1,.3,1)' }); }
       return dispose;

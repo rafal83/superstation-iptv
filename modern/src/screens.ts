@@ -4,10 +4,12 @@ import { el, button, link, tr, live, field, select, modal, confirm, prompt, noti
 import { t, plural, locale, date, clock, duration, number, changeLanguage, languages, onLanguage, message } from './i18n';
 import { virtualList, image, picture } from './virtual';
 import type { Context } from './context';
-import type { Item, RecordData } from './types';
+import type { Item, PlatformRating, RecordData } from './types';
 import { adminScreen } from './settings';
 import { multiview, downloads, sports, saveDownload } from './extras';
 import { mediaFacts } from './media-facts';
+import { compactRatingsFromItem, renderRatingPills } from './ratings';
+import { isTelevision } from './platform';
 import { listButton, ratingButton, queueButton, followButton, seenButton } from './personal-actions';
 import { excludedKeys, isSeen } from '../shared/seen';
 import { isLive, programmeFeed, programmeInfo } from './programmes';
@@ -150,8 +152,22 @@ export async function title(ctx: Context, view: HTMLElement, id: string, autopla
     view.replaceChildren(); const owner = getOwner(), film = item.t === 'movie' || item.t === 'show';
     const titleText = el('h1'), setTitle = titleArt(titleText, item), plot = el('p', { class: 'detail-plot', content: item.plot || '' }), fullPlot = el('p', { content: item.plot || '' }); setTitle(item.localizedTitle || item.n);
     let facts = mediaFacts(item, true);
+    const ratingsBar = el('div', { class: 'detail-ratings', hidden: true });
+    const applyRatings = (list: PlatformRating[]) => {
+      const pills = renderRatingPills(list, { interactive: !ctx.me.kids && !isTelevision(), showVotes: true });
+      ratingsBar.replaceChildren(...pills);
+      ratingsBar.hidden = !pills.length;
+    };
+    if (film) {
+      applyRatings(compactRatingsFromItem(item));
+      if (ctx.settings.mdblist) {
+        void api<{ ratings?: PlatformRating[] }>(`/api/title/${key(item.k)}/ratings`, undefined, 'GET', ctx.signal)
+          .then(data => ctx.mount(() => { if (data?.ratings?.length) applyRatings(data.ratings); }))
+          .catch(() => {});
+      }
+    }
     const art = el('div', { class: 'detail-art' + (isLive(item) ? ' channel-art' : '') }); const artwork = image(item.bd || item.i || '', 1280); if (artwork) art.style.backgroundImage = `url(${JSON.stringify(artwork)})`;
-    const body = el('div', { class: 'detail-body' }, titleText, facts, plot);
+    const body = el('div', { class: 'detail-body' }, titleText, facts, ratingsBar, plot);
     const detail = el('section', { class: 'detail' }, art, el('div', { class: 'detail-shade' }), el('header', { class: 'detail-header' }, button('back', () => history.back(), 'back', 'round')), body);
     view.append(detail);
     const first = item.t === 'show' ? item.episodes?.find(e => !ctx.data.progress?.[e.k]?.w) || item.episodes?.[0] : item;
