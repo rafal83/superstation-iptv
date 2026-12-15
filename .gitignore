@@ -11,3 +11,9 @@ modern/node_modules/
 modern/dist/
 modern/test-results/
 .local-test/
+.agents/
+.codex/
+.claude/
+.github/
+agent/
+skills-lock.json
