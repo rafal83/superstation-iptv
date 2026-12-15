@@ -233,6 +233,7 @@
     "cast": "Cast to a screen",
     "cast.unavailable": "Casting is unavailable in this browser.",
     "fullscreen": "Full screen",
+    "pip": "Picture in picture",
     "miniPlayer": "Mini player",
     "speed": "Playback speed",
     "automatic": "Automatic",

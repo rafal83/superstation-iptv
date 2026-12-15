@@ -233,6 +233,7 @@
     "cast": "Diffuser sur un écran",
     "cast.unavailable": "La diffusion Cast n’est pas disponible dans ce navigateur.",
     "fullscreen": "Plein écran",
+    "pip": "Image dans l’image",
     "miniPlayer": "Mini-lecteur",
     "speed": "Vitesse de lecture",
     "automatic": "Automatique",
