@@ -625,3 +625,7 @@ button.person:hover { background: #1d1d1d; }
 
 /* A guide address is one long word: it wraps instead of widening the panel. */
 .guide-address { overflow-wrap: anywhere; }
+
+/* Safari on iPhone and iPad zooms the page into a field whose text is under 16px when it takes focus — and arriving on
+   a page or coming back to it gives focus to its search. Its fields keep at least 16px there; nothing else changes. */
+@supports (-webkit-touch-callout: none) { input, select, textarea { font-size: max(16px, 1em) !important; } }

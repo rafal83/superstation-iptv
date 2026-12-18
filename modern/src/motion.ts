@@ -2,6 +2,7 @@ import type { Item } from './types';
 let origin: { k: string; rect: DOMRect; src: string } | undefined;
 const running = new Set<Animation>();
 const ghosts = new Set<HTMLElement>();
+const touchSafari = typeof CSS !== 'undefined' && !!CSS.supports?.('-webkit-touch-callout', 'none');
 export function reducedMotion() { return document.documentElement.classList.contains('reduce-motion') || window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
 function play(node: HTMLElement, frames: Keyframe[], duration: number, done?: () => void) {
   if (reducedMotion() || !node.animate) { done?.(); return; }
@@ -32,6 +33,9 @@ export function presentView(view: HTMLElement, detail: boolean, backwards: boole
       return;
     }
   }
+  // Safari on iPhone and iPad rescales the whole page when content passes its edge, even for 180ms: the slide would
+  // read as a zoom on every change of page. There the view rises a little instead (below the fold changes nothing).
+  if (touchSafari) { play(view, [{ opacity: .9, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], 180); return; }
   const direction = document.documentElement.dir === 'rtl' ? -1 : 1;
   play(view, [{ opacity: .9, transform: `translateX(${(backwards ? -14 : 14) * direction}px)` }, { opacity: 1, transform: 'none' }], 180);
 }
