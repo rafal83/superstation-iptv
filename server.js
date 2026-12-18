@@ -1643,15 +1643,33 @@ route('GET', '/api/epg/search', (req, res, p, q, ctx) => {
 });
 
 // ---- your data
+// Films, series and episodes. An episode names its series (sk): after a restart it is found through it.
+const SEEN_TYPES = new Set(['movie', 'show', 'episode']);
 route('PUT', '/api/seen/:k', async (req, res, p, q, ctx) => {
-  const prof = requireProfile(ctx), it = item(ctx, p.k);
-  if (it.t !== 'movie' && it.t !== 'show') throw new HttpError(400, 'seen.error.type');
-  const body = await readObj(req);
+  const prof = requireProfile(ctx), body = await readObj(req);
+  const it = await itemAsync(ctx, p.k, body.sk);
+  if (!SEEN_TYPES.has(it.t)) throw new HttpError(400, 'seen.error.type');
   if (typeof body.on !== 'boolean') throw new HttpError(400, 'seen.error.state');
   const on = userdata.setSeen(prof.id, it.k, body.on);
   recs.touch(prof.id, 0);
   changed(ctx, prof, 'seen');
   return { on };
+});
+// A whole season at once: { ks: [episode keys], sk, on }.
+route('PUT', '/api/seen', async (req, res, p, q, ctx) => {
+  const prof = requireProfile(ctx), body = await readObj(req);
+  if (typeof body.on !== 'boolean') throw new HttpError(400, 'seen.error.state');
+  if (!Array.isArray(body.ks) || !body.ks.length || body.ks.length > 500 || body.ks.some((k) => typeof k !== 'string')) throw new HttpError(400, 'seen.error.type');
+  const ks = [];
+  for (const k of new Set(body.ks)) {
+    const it = await itemAsync(ctx, k, body.sk);
+    if (!SEEN_TYPES.has(it.t)) throw new HttpError(400, 'seen.error.type');
+    ks.push(it.k);
+  }
+  const on = userdata.setSeenMany(prof.id, ks, body.on);
+  recs.touch(prof.id, 0);
+  changed(ctx, prof, 'seen');
+  return { on, ks };
 });
 route('POST', '/api/progress', async (req, res, p, q, ctx) => {
   const prof = requireProfile(ctx);

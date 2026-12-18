@@ -211,6 +211,8 @@ export class Navigation {
       if (direction < 2) candidates = candidates.filter(n => n.closest('[data-list-id]') !== row);
     }
     if (towardsMenu && inContent && row && (row.classList.contains('horizontal') ? Number(from.dataset.index) === 0 : Number(from.dataset.index) % (row.columns || 1) === 0)) { e.preventDefault(); e.stopImmediatePropagation(); this.focusMenu(e); return; }
+    // An episode's Seen button sits on its picture: Left/Right reach it, Up/Down go from episode to episode.
+    if (direction < 2 && !from.classList.contains('episode-seen')) candidates = candidates.filter(n => !n.classList.contains('episode-seen'));
     const a = from.getBoundingClientRect(), x = (a.left + a.right) / 2, y = (a.top + a.bottom) / 2;
     if (direction > 1 && inContent && !row) candidates = candidates.filter(n => { const b = n.getBoundingClientRect(); return !!n.closest('main') && b.top < a.bottom && b.bottom > a.top; });
     if (direction > 1 && row?.classList.contains('horizontal')) candidates = candidates.filter(n => n.closest('[data-list-id]') === row || n.closest('.sidebar'));

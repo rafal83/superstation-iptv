@@ -26,7 +26,16 @@ export class PersonalState {
   seen(item: Item) { return isSeen(this.read(), item); }
   markSeen(item: Item): Promise<boolean> {
     const on = !this.seen(item), patch: Patch = data => ({ ...data, seen: { ...(data.seen || {}), [item.k]: on } });
-    return this.mutate(`seen:${item.k}`, patch, async () => !!(await this.client(`/api/seen/${key(item.k)}`, { on }, 'PUT')).on, (confirmed, data) => ({ ...data, seen: { ...(data.seen || {}), [item.k]: confirmed } }));
+    const body = item.t === 'episode' && item.sk ? { on, sk: item.sk } : { on };
+    return this.mutate(`seen:${item.k}`, patch, async () => !!(await this.client(`/api/seen/${key(item.k)}`, body, 'PUT')).on, (confirmed, data) => ({ ...data, seen: { ...(data.seen || {}), [item.k]: confirmed } }));
+  }
+  /** Every one of them seen. */
+  allSeen(items: Item[]) { return items.length > 0 && items.every(it => this.seen(it)); }
+  /** A season: all seen, or all unseen again when they already were. id names the action (busy(id)). */
+  markAllSeen(id: string, items: Item[]): Promise<boolean> {
+    const on = !this.allSeen(items), ks = items.map(it => it.k), sk = items.find(it => it.sk)?.sk;
+    const patch = (value: boolean): Patch => data => { const seen = { ...(data.seen || {}) }; for (const k of ks) seen[k] = value; return { ...data, seen }; };
+    return this.mutate(id, patch(on), async () => !!(await this.client('/api/seen', sk ? { ks, sk, on } : { ks, on }, 'PUT')).on, (confirmed, data) => patch(confirmed)(data));
   }
   private listPatch(field: string, k: string, on: boolean): Patch { return data => ({ ...data, [field]: on ? [k, ...(data[field] || []).filter((x: string) => x !== k)] : (data[field] || []).filter((x: string) => x !== k) }); }
   private mutate<T>(id: string, optimistic: Patch, request: () => Promise<T>, commit: (result: T, data: RecordData) => RecordData): Promise<T> {

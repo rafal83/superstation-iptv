@@ -68,3 +68,14 @@ test('a failed seen update rolls back and automatic completion clears an earlier
   state.progress('film', { w: true, seenOverrideCleared: true }); assert.equal(state.seen(movie), true);
   state.progress('film', null); assert.equal(state.seen(movie), true);
 });
+test('an episode is marked seen with its series, a season all at once, and the season undoes when all were seen', async () => {
+  const calls = [], state = new PersonalState({ ...initial(), seen: {}, progress: { e1: { w: true } } }, {}, async (path, body) => { calls.push([path, body]); return { on: body.on }; });
+  const e1 = { k: 'e1', n: 'One', t: 'episode', sk: 'show', s: 1, e: 1 }, e2 = { k: 'e2', n: 'Two', t: 'episode', sk: 'show', s: 1, e: 2 };
+  assert.equal(await state.markSeen(e2), true); assert.deepEqual(calls[0], ['/api/seen/e2', { on: true, sk: 'show' }]);
+  assert.equal(state.allSeen([e1, e2]), true);
+  assert.equal(await state.markAllSeen('seen-season:show:1', [e1, e2]), false); assert.deepEqual(calls[1], ['/api/seen', { ks: ['e1', 'e2'], sk: 'show', on: false }]);
+  assert.equal(state.seen(e1), false); assert.equal(state.seen(e2), false); assert.equal(state.allSeen([]), false);
+  const pending = deferred(), slow = new PersonalState({ ...initial(), seen: {} }, {}, () => pending.promise);
+  const work = slow.markAllSeen('seen-season:show:1', [e1, e2]); assert.equal(slow.allSeen([e1, e2]), true); assert.equal(slow.busy('seen-season:show:1'), true);
+  pending.reject(new Error('offline')); await assert.rejects(work, /offline/); assert.equal(slow.seen(e1), false);
+});

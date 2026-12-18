@@ -1,4 +1,4 @@
-import { createEffect, getOwner, onCleanup, runWithOwner } from 'solid-js';
+import { createEffect, createRoot, createSignal, getOwner, onCleanup, runWithOwner } from 'solid-js';
 import { api, key, cookie, setCookie } from './api';
 import { el, button, link, tr, live, field, select, modal, confirm, prompt, notice, notifyError, icon } from './dom';
 import { t, plural, locale, date, clock, duration, number, changeLanguage, languages, onLanguage, message } from './i18n';
@@ -10,7 +10,7 @@ import { multiview, downloads, sports, saveDownload } from './extras';
 import { mediaFacts } from './media-facts';
 import { compactRatingsFromItem, renderRatingPills } from './ratings';
 import { isTelevision } from './platform';
-import { listButton, ratingButton, queueButton, followButton, seenButton } from './personal-actions';
+import { listButton, ratingButton, queueButton, followButton, seenButton, seasonSeenButton, episodeSeenButton } from './personal-actions';
 import { excludedKeys, isSeen } from '../shared/seen';
 import { isLive, programmeFeed, programmeInfo } from './programmes';
 import { featuredCarousel } from './featured-carousel';
@@ -170,20 +170,23 @@ export async function title(ctx: Context, view: HTMLElement, id: string, autopla
     const body = el('div', { class: 'detail-body' }, titleText, facts, ratingsBar, plot);
     const detail = el('section', { class: 'detail' }, art, el('div', { class: 'detail-shade' }), el('header', { class: 'detail-header' }, button('back', () => history.back(), 'back', 'round')), body);
     view.append(detail);
-    const first = item.t === 'show' ? item.episodes?.find(e => !ctx.data.progress?.[e.k]?.w) || item.episodes?.[0] : item;
+    // A series plays its first episode not seen yet; marking episodes or a season as seen moves it on.
+    const nextUp = () => item.t === 'show' ? item.episodes?.find(e => !isSeen(ctx.data, e)) || item.episodes?.[0] : item;
+    const first = nextUp();
     let promoted = false;
-    const watch = () => { if (!first) return; promoted = true; if (ctx.player.previewing && ctx.player.item?.k === first.k) ctx.player.promote(); else return ctx.player.play(first); };
+    const watch = () => { const next = nextUp(); if (!next) return; promoted = true; if (ctx.player.previewing && ctx.player.item?.k === next.k) ctx.player.promote(); else return ctx.player.play(next); };
     const started = !!(first && ctx.data.progress?.[first.k]?.p);
     const play = first ? button(isLive(first) ? 'watchLive' : started ? 'resume' : 'play', watch, 'play', 'primary') : null;
     // Opened from the TV's home screen ("Continue watching"): it plays at once, and Back comes to this page.
     if (autoplay && first) { history.replaceState(null, '', '#/title/' + encodeURIComponent(id)); void Promise.resolve(watch()).catch(notifyError); }
-    if (play && first && item.t === 'show' && first.s && first.e) play.lastElementChild!.replaceWith(live(() => t(started ? 'episode.resume' : 'episode.play', { s: number(first.s!), n: number(first.e!) })));
+    if (play && first && item.t === 'show' && first.s && first.e) play.lastElementChild!.replaceWith(live(() => { const next = nextUp() || first, going = !!ctx.data.progress?.[next.k]?.p; return next.s && next.e ? t(going ? 'episode.resume' : 'episode.play', { s: number(next.s), n: number(next.e) }) : t(going ? 'resume' : 'play'); }));
     // Providers often omit the trailer; the server may still find one, which the background preview looks up.
     const trailer = button('trailer', () => openTrailer(ctx, item), 'clip', 'round'); trailer.hidden = !item.tr;
     // What is used now and then waits one step away, with its words, so the banner keeps a single row.
     const options = () => modal('title.options', (box, close) => {
       box.classList.add('option-list');
       if (item.t === 'show') box.append(followButton(ctx, item));
+      const first = nextUp();
       if (first) box.append(queueButton(ctx, first), button('watchParty', async () => { const party = await api('/api/party', { k: first.k, n: first.n, t: first.t, i: first.i }); close(); ctx.go(`party/${party.id}`); }, 'chat', 'block'));
       if (first && !isLive(first) && ctx.settings.allowDownloads) box.append(link('download', `/api/download/${key(first.k)}`, 'download', 'button block'), button('download.offline', () => { close(); return saveDownload(first); }, 'download', 'block'));
     });
@@ -204,22 +207,32 @@ export async function title(ctx: Context, view: HTMLElement, id: string, autopla
       const parts = sections(view);
       if (item.t === 'show' && item.episodes?.length) {
         const eps = item.episodes, seasons = [...new Set(eps.map(e => e.s || 1))], episodes = el('div', { class: 'episodes' });
-        const draw = (s: number) => { episodes.replaceChildren(); for (const ep of eps.filter(e => (e.s || 1) === s)) {
-          const p = ctx.data.progress?.[ep.k], seen = !!p?.w, fraction = seen ? 1 : p?.p && p?.d ? p.p / p.d : 0;
+        // Each drawing owns its effects (seen state, progress): the next one disposes them.
+        let disposeDraw: (() => void) | undefined; onCleanup(() => disposeDraw?.());
+        const draw = (s: number) => { disposeDraw?.(); episodes.replaceChildren(); createRoot(dispose => { disposeDraw = dispose; for (const ep of eps.filter(e => (e.s || 1) === s)) {
           // TMDB's still first: providers delete theirs, or ask for a portrait crop. Then theirs, then the series' own picture.
           const art = el('div', { class: 'episode-art' }), still = picture([ep.i2, ep.i, item.bd], 500, () => art.prepend(icon('play')));
-          if (still) art.append(still); if (ctx.data.newEps?.[id]?.eps?.includes(ep.k)) art.append(el('span', { class: 'poster-badge', text: 'episode.new' })); if (fraction) art.append(el('progress', { max: 1, value: fraction }));
-          episodes.append(el('button', { type: 'button', class: 'episode', 'data-focus-id': ep.k, 'aria-label': `${ep.e ? ep.e + '. ' : ''}${ep.et || ep.n}`, onclick: () => ctx.player.play(ep) },
+          if (still) art.append(still); if (ctx.data.newEps?.[id]?.eps?.includes(ep.k)) art.append(el('span', { class: 'poster-badge', text: 'episode.new' }));
+          const card = el('button', { type: 'button', class: 'episode', 'data-focus-id': ep.k, 'aria-label': `${ep.e ? ep.e + '. ' : ''}${ep.et || ep.n}`, onclick: () => ctx.player.play(ep) },
             art,
             el('h3', { content: `${ep.e ? ep.e + '. ' : ''}${ep.et || ep.n}` }), ep.plot ? el('p', { content: ep.plot }) : null,
-            live(() => [ep.d ? duration(ep.d) : '', ep.air ? date(Date.parse(ep.air)) : ''].filter(Boolean).join(' · '))));
-        } };
+            live(() => [ep.d ? duration(ep.d) : '', ep.air ? date(Date.parse(ep.air)) : ''].filter(Boolean).join(' · ')));
+          const bar = el('progress', { max: 1 });
+          createEffect(() => {
+            const p = ctx.data.progress?.[ep.k], seen = isSeen(ctx.data, ep), fraction = seen ? 1 : p?.p && p?.d ? p.p / p.d : 0;
+            bar.value = fraction; if (fraction) art.append(bar); else bar.remove(); card.classList.toggle('is-seen', seen);
+          });
+          episodes.append(el('div', { class: 'episode-item' }, card, episodeSeenButton(ctx, ep.sk ? ep : { ...ep, sk: item.k })));
+        } }); };
         selectedSeason = first?.s && seasons.includes(first.s) ? first.s : seasons[0];
+        const [season, setSeason] = createSignal(selectedSeason);
+        const seasonEpisodes = () => { const s = season(); return eps.filter(e => (e.s || 1) === s).map(e => e.sk ? e : { ...e, sk: item.k }); };
         const merge = (items: Item[]) => { const byKey = new Map(items.map(e => [e.k, e])); for (const ep of eps) { const updated = byKey.get(ep.k); if (updated) Object.assign(ep, updated); } };
         updateEpisodes = items => { merge(items); draw(selectedSeason!); };
-        const load = async (s: number) => { selectedSeason = s; draw(s); const d = await ctx.catalog.detail(id, undefined, s); if (selectedSeason === s) ctx.mount(() => { merge(d.episodes || []); draw(s); }); };
+        const load = async (s: number) => { selectedSeason = s; setSeason(s); draw(s); const d = await ctx.catalog.detail(id, undefined, s); if (selectedSeason === s) ctx.mount(() => { merge(d.episodes || []); draw(s); }); };
         const choice = select('season', seasons.map(s => ({ value: String(s), text: () => t('season.number', { n: number(s) }) })), String(selectedSeason), v => load(Number(v))); choice.classList.add('season-select'); choice.hidden = seasons.length < 2;
-        parts.add('episodes', choice, episodes); draw(selectedSeason);
+        const seasonSeen = seasonSeenButton(ctx, seasonEpisodes, () => `seen-season:${item.k}:${season()}`);
+        parts.add('episodes', el('div', { class: 'season-bar' }, choice, seasonSeen), episodes); draw(selectedSeason);
         // Only the first season arrives in the viewer's language; the one being watched asks for its own.
         if (selectedSeason !== seasons[0]) void load(selectedSeason).catch(() => {});
       }

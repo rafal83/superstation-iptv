@@ -1,5 +1,5 @@
 import { createEffect } from 'solid-js';
-import { button, icon, live, notice } from './dom';
+import { button, el, icon, live, notice, notifyError } from './dom';
 import { t } from './i18n';
 import type { Context } from './context';
 import type { Item } from './types';
@@ -20,6 +20,22 @@ export function ratingButton(ctx: Context, item: Item, value: 1 | -1) {
 export function seenButton(ctx: Context, item: Item) {
   const b = stateButton('seen', () => ctx.personal.seen(item), () => ctx.personal.busy(`seen:${item.k}`), 'seen.mark', 'seen.active', 'eye', 'eye', async () => { const on = await ctx.personal.markSeen(item); notice(on ? 'seen.saved' : 'seen.removed'); });
   createEffect(() => b.setAttribute('title', t(ctx.personal.seen(item) ? 'seen.undo' : 'seen.mark'))); return b;
+}
+// A season: episodes() are the season shown, id() names it (a different season is a different action).
+export function seasonSeenButton(ctx: Context, episodes: () => Item[], id: () => string) {
+  const b = stateButton('seasonSeen', () => ctx.personal.allSeen(episodes()), () => ctx.personal.busy(id()), 'season.seen.mark', 'season.seen.active', 'eye', 'check', async () => { const on = await ctx.personal.markAllSeen(id(), episodes()); notice(on ? 'season.seen.saved' : 'season.seen.removed'); }, 'season-seen');
+  createEffect(() => { b.setAttribute('title', t(ctx.personal.allSeen(episodes()) ? 'season.seen.undo' : 'season.seen.mark')); b.hidden = !episodes().length; }); return b;
+}
+// On an episode's picture: only an icon, its words for assistive technology and the tooltip.
+export function episodeSeenButton(ctx: Context, ep: Item) {
+  const b = el('button', { type: 'button', class: 'episode-seen', 'data-action': 'episodeSeen', onclick: () => { ctx.personal.markSeen(ep).catch(notifyError); } });
+  const glyph = icon('eye'), label = el('span', { class: 'sr-only' }); b.append(glyph, label);
+  createEffect(() => {
+    const on = ctx.personal.seen(ep), waiting = ctx.personal.busy(`seen:${ep.k}`), words = t(on ? 'episode.seen.undo' : 'episode.seen.mark');
+    label.textContent = words; b.title = words; b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-busy', String(waiting)); b.classList.toggle('is-selected', on); b.classList.toggle('is-pending', waiting);
+    glyph.replaceChildren(...Array.from(icon(on ? 'check' : 'eye').childNodes));
+  });
+  return b;
 }
 // The occasional actions sit in a title's menu, so they keep their words.
 export function queueButton(ctx: Context, item: Item) { return stateButton('queue', () => ctx.personal.queued(item.k), () => ctx.personal.busy(`queue:${item.k}`), 'queue.add', 'queue.remove', 'series', 'check', () => ctx.personal.queue(item), 'block'); }
