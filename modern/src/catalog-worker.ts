@@ -10,16 +10,26 @@ function groupsOf(type?: string) {
   if (!found) { const types = type?.split(','); found = [...new Set(items.filter(i => !types || types.includes(i.t)).map(i => i.g || '').filter(Boolean))].sort(); groups.set(type || '', found); }
   return found;
 }
-async function load(id: number) {
+/**
+ * The light catalogue's items (lib/catalog.js liteItem) as the full ones: the beginning of each picture's address is
+ * in a table (P: "~3~poster.jpg"), smarter categories by number (SC). Its films come without addresses, which Modern
+ * never reads from here (the server picks the stream).
+ */
+export function unpack(list: Item[], P?: string[], SC?: unknown[]) {
+  if (!P && !SC) return;
+  const un = (s: unknown) => { if (typeof s !== 'string' || s[0] !== '~') return s; const j = s.indexOf('~', 1), head = P?.[parseInt(s.slice(1, j), 36)]; return head == null ? s : head + s.slice(j + 1); };
+  for (const it of list) { if (it.i) it.i = un(it.i) as string; if (it.u) it.u = un(it.u) as string; if (Array.isArray(it.a)) for (const alt of it.a) if (alt?.u) alt.u = un(alt.u); if (Array.isArray(it.sc) && SC) it.sc = it.sc.map((c: unknown) => typeof c === 'number' ? SC[c] : c); }
+}
+async function load(id: number, lite = false) {
   const ticket = ++epoch; items = []; index.clear(); answers.clear(); groups.clear(); spell = undefined;
-  const first = await fetch('/api/catalog', { credentials: 'same-origin' }); if (!first.ok) throw new Error(String(first.status));
+  const first = await fetch('/api/catalog' + (lite ? '?lite=1' : ''), { credentials: 'same-origin' }); if (!first.ok) throw new Error(String(first.status));
   const etag = first.headers.get('etag') || '', data = await first.json();
-  function add(data: { items: Item[] }) { for (const it of data.items) { items.push(it); index.set(it.k, it); } }
+  function add(page: { items: Item[] }) { unpack(page.items, data.P, data.SC); for (const it of page.items) { items.push(it); index.set(it.k, it); } }
   add(data); worker.postMessage({ id, data: { count: items.length, total: data.total, done: data.pages <= 1 } });
   for (let page = 1; page < data.pages; page++) {
     if (ticket !== epoch) return;
-    const res = await fetch(`/api/catalog?page=${page}&v=${encodeURIComponent(etag)}`, { credentials: 'same-origin' });
-    if (res.status === 409) { await load(id); return; }
+    const res = await fetch(`/api/catalog?page=${page}&v=${encodeURIComponent(etag)}${lite ? '&lite=1' : ''}`, { credentials: 'same-origin' });
+    if (res.status === 409) { await load(id, lite); return; }
     if (!res.ok) throw new Error(String(res.status)); add(await res.json()); answers.clear(); groups.clear(); spell = undefined;
     worker.postMessage({ event: 'progress', data: { count: items.length, total: data.total, done: page === data.pages - 1 } });
   }
@@ -27,7 +37,7 @@ async function load(id: number) {
 worker.onmessage = async e => {
   const { id, action, options: q = {} } = e.data;
   try {
-    if (action === 'load') { await load(id); return; }
+    if (action === 'load') { await load(id, !!q.lite); return; }
     if (action === 'get') { worker.postMessage({ id, data: q.keys.map((k: string) => index.get(k)).filter(Boolean) }); return; }
     if (action === 'query') {
       const token = JSON.stringify([q.type, q.search, q.group, q.sort, q.keys, q.exclude, q.locale, q.also, q.unlocked]); let answer = answers.get(token);

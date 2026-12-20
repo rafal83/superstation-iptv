@@ -27,3 +27,13 @@ self.addEventListener('fetch', event => {
     return response;
   }).catch(async () => { const response = await caches.match(path); return response || new Response('', { status: 503 }); }));
 });
+// A notification (a new episode, a wishlist arrival) opens its title in Modern: the open window if there is one.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || '/modern';
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const open = list.find(c => new URL(c.url).pathname.startsWith('/modern'));
+    if (open) { open.navigate(url).catch(() => {}); return open.focus(); }
+    return self.clients.openWindow(url);
+  }));
+});

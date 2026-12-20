@@ -61,6 +61,8 @@ function showNotice(id: string, content: () => string, error: boolean) {
   });
 }
 export function notice(id: string, error = false) { showNotice(id, () => t(id), error); }
+/** A notice whose words are already written (a notification from the server, in the app's language). */
+export function say(text: () => string, id = 'say:' + text()) { showNotice(id, text, false); }
 export function notifyError(error: unknown) { if ((error as Error)?.name === 'AbortError') return; const text = (error as Error)?.message || String(error); showNotice('error:' + text, () => message(text), true); }
 export function modal(title: string, render: (body: HTMLElement, close: () => void) => void): Promise<void> {
   return new Promise(resolve => createRoot(dispose => {

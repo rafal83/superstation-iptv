@@ -1,7 +1,7 @@
 import { createEffect, createRoot, createSignal, getOwner, onCleanup, runWithOwner } from 'solid-js';
-import { api, key, cookie, setCookie } from './api';
-import { el, button, link, tr, live, field, select, modal, confirm, prompt, notice, notifyError, icon } from './dom';
-import { t, plural, locale, date, clock, duration, number, changeLanguage, languages, onLanguage, message } from './i18n';
+import { api, key } from './api';
+import { el, button, link, tr, live, select, modal, confirm, prompt, notice, notifyError, icon } from './dom';
+import { t, plural, locale, date, clock, duration, number, onLanguage, message } from './i18n';
 import { virtualList, image, picture } from './virtual';
 import type { Context } from './context';
 import type { Item, PlatformRating, RecordData } from './types';
@@ -14,7 +14,7 @@ import { listButton, ratingButton, queueButton, followButton, seenButton, season
 import { excludedKeys, isSeen } from '../shared/seen';
 import { isLive, programmeFeed, programmeInfo } from './programmes';
 import { featuredCarousel } from './featured-carousel';
-import { asksWhoIsWatching, setAskWhoIsWatching } from './who';
+import { settingsPage } from './settings-page';
 import { heroPreview } from './hero-preview';
 import { guideScreen } from './guide';
 import { openTrailer } from './trailer-player';
@@ -279,10 +279,36 @@ export async function recordings(ctx: Context, view: HTMLElement) {
 }
 export async function remote(ctx: Context, view: HTMLElement) {
   const devices = await api<any[]>('/api/devices', undefined, 'GET', ctx.signal);
-  ctx.mount(() => { view.replaceChildren(heading('remote')); for (const d of devices.filter(d => d.conn !== ctx.player.conn)) { const command = (cmd: string, more = {}) => api(`/api/devices/${key(d.conn)}/command`, { cmd, ...more }); const panel = el('article', { class: 'panel' }, el('h2', { content: d.name }), el('p', { content: d.playing?.n || '' }));
-    if (d.ok) panel.append(el('div', { class: 'remote-pad' }, button('up', () => command('key', { key: 'ArrowUp' })), button('left', () => command('key', { key: 'ArrowLeft' })), button('ok', () => command('key', { key: 'Enter' }), undefined, 'primary'), button('right', () => command('key', { key: 'ArrowRight' })), button('down', () => command('key', { key: 'ArrowDown' }))), el('div', { class: 'actions' }, button('back', () => command('key', { key: 'GoBack' }), 'back'), button('playPause', () => command('toggle'), 'play'), button('stop', () => command('stop')), button('mute', () => command('mute'))));
-    else panel.append(button('remote.request', () => api(`/api/devices/${key(d.conn)}/ask`, {}).then(() => notice('remote.requested')))); view.append(panel); }
-    if (!devices.length) view.append(empty()); view.append(button('pairTV', async () => { const code = await prompt('pair.code'); if (code) await api('/api/pair/approve', { code }).then(() => notice('saved')); }));
+  ctx.mount(() => {
+    view.replaceChildren(heading('remote'));
+    // The screens this phone controls send what they play while it follows them ("watch"), the way Legacy's remote does.
+    const states = new Map<string, (state: RecordData | null) => void>();
+    for (const d of devices.filter(d => d.conn !== ctx.player.conn)) {
+      const command = (cmd: string, more = {}) => api(`/api/devices/${key(d.conn)}/command`, { cmd, ...more });
+      const [state, setState] = createSignal<RecordData | null>(null);
+      const playing = live(() => { const s = state(); if (!s) return d.playing?.n || ''; if (s.idle) return t('remote.nothing'); return [s.n, s.sub].filter(Boolean).join(' · '); }, 'p'); playing.className = 'remote-now';
+      const panel = el('article', { class: 'panel remote-panel' }, el('h2', { content: d.name }), playing);
+      if (d.ok) {
+        states.set(d.conn, setState);
+        const toggle = el('button', { type: 'button', class: 'button primary', 'data-control': 'playPause', onclick: () => { void command('toggle').catch(notifyError); } }, icon('play'), live(() => t(state() && !state()!.idle && !state()!.paused ? 'pause' : 'play')));
+        const live_ = () => { const s = state(); return !!s && !s.idle && !s.vod; }, vod = () => { const s = state(); return !!s && !s.idle && !!s.vod; };
+        const shown = (node: HTMLElement, when: () => boolean) => { createEffect(() => { node.hidden = !when(); }); return node; };
+        panel.append(el('div', { class: 'remote-pad' }, button('up', () => command('key', { key: 'ArrowUp' }), 'up', 'icon-button'), button('left', () => command('key', { key: 'ArrowLeft' }), 'back', 'icon-button'), button('ok', () => command('key', { key: 'Enter' }), undefined, 'primary'), button('right', () => command('key', { key: 'ArrowRight' }), 'next', 'icon-button'), button('down', () => command('key', { key: 'ArrowDown' }), 'down', 'icon-button')),
+          el('div', { class: 'actions remote-actions' }, button('back', () => command('key', { key: 'GoBack' }), 'back'), toggle,
+            shown(button('remote.rewind', () => command('skip', { d: -10 }), 'back'), vod), shown(button('remote.forward', () => command('skip', { d: 30 }), 'next'), vod),
+            shown(button('remote.channelDown', () => command('zap', { dir: -1 }), 'down'), live_), shown(button('remote.channelUp', () => command('zap', { dir: 1 }), 'up'), live_),
+            shown(button('remote.next', () => command('next'), 'next'), () => !!state()?.next),
+            button('mute', () => command('mute', { on: !state()?.muted }), 'mute'), button('stop', () => command('stop'), 'close')));
+      } else panel.append(button('remote.request', () => api(`/api/devices/${key(d.conn)}/ask`, {}).then(() => notice('remote.requested'))));
+      view.append(panel);
+    }
+    if (!devices.some(d => d.conn !== ctx.player.conn)) view.append(empty());
+    view.append(el('div', { class: 'actions' }, button('pairTV', async () => { const code = await prompt('pair.code'); if (code) await api('/api/pair/approve', { code }).then(() => notice('pair.done')); }, 'live')));
+    const follow = (cmd: string) => { for (const conn of states.keys()) void api(`/api/devices/${key(conn)}/command`, { cmd }).catch(() => {}); };
+    const heard = (e: Event) => { const { from, state } = (e as CustomEvent).detail || {}; states.get(from)?.(state || null); };
+    follow('watch'); const timer = setInterval(() => follow('watch'), 20e3);
+    window.addEventListener('superstation:devstate', heard);
+    onCleanup(() => { clearInterval(timer); window.removeEventListener('superstation:devstate', heard); follow('unwatch'); });
   });
 }
 export async function social(ctx: Context, view: HTMLElement, page: string, id?: string) {
@@ -342,43 +368,6 @@ export async function library(ctx: Context, view: HTMLElement, page: string) {
     }
   });
 }
-export function settings(ctx: Context, view: HTMLElement, _args?: string[], params = new URLSearchParams(location.hash.split('?')[1] || '')) {
-  view.append(heading('settings'));
-  const current = params.get('section') || 'profile';
-  const tabs = el('nav', { class: 'settings-tabs', label: 'settings.sections' });
-  for (const [id, label] of [['profile', 'profile'], ['languages', 'languages'], ['playback', 'playback'], ['device', 'thisDevice']]) { const a = link(label, `#/settings?section=${id}`, undefined, 'settings-tab' + (id === current ? ' active' : '')); if (id === current) a.setAttribute('aria-current', 'page'); tabs.append(a); }
-  view.append(tabs);
-  const languagesPanel = el('section', { class: 'panel' }, el('h2', { text: 'languages' }), el('p', { class: 'muted', text: 'languages.help' }));
-  const langs = ctx.boot.languages || [];
-  const prefs = async (patch: RecordData) => { const prefs = await api('/api/me/prefs', patch, 'PUT'); ctx.personal.update({ prefs }); notice('saved'); };
-  for (const [name, label] of [['audioLang', 'audioLanguage'], ['subLang', 'subtitleLanguage']]) languagesPanel.append(field(label, select(label, [{ value: '', label: 'noPreference' }, ...langs.map((l: any) => ({ value: l.code, text: l.name }))], ctx.data.prefs[name], v => prefs({ [name]: v }))));
-  const choices = el('div', { class: 'language-checks' }); for (const l of langs) { const input = el('input', { type: 'checkbox', value: l.code, checked: (ctx.me.langs || ctx.settings.defaultLangs || []).includes(l.code) }); choices.append(el('label', {}, input, l.name)); }
-  languagesPanel.append(field('contentLanguage', choices), button('saveLanguages', async () => { const picked = Array.from(choices.querySelectorAll<HTMLInputElement>('input:checked')).map(i => i.value); await api('/api/me', { langs: picked.length ? picked : null }, 'PUT'); await ctx.reloadMe(); await ctx.catalog.load(); notice('saved'); }));
-  view.append(languagesPanel);
-  const profile = el('section', { class: 'panel' }, el('h2', { text: 'profile' })); const name = el('input', { class: 'input', value: ctx.me.name, label: 'name', maxlength: 40 });
-  profile.dataset.section = 'profile';
-  const scale = select('display.size', [{ value: '0.8', label: 'display.compact' }, { value: '0.9', label: 'display.balanced' }, { value: '1', label: 'display.comfortable' }], String(Number(ctx.data.prefs.uiScale) < .9 ? .8 : Number(ctx.data.prefs.uiScale) < 1 ? .9 : 1), async v => {
-    const previous = ctx.personal.read().prefs.uiScale || 1;
-    ctx.personal.update({ prefs: { ...ctx.personal.read().prefs, uiScale: Number(v) } });
-    try { await prefs({ uiScale: Number(v) }); } catch (error) { ctx.personal.update({ prefs: { ...ctx.personal.read().prefs, uiScale: previous } }); scale.value = String(previous); throw error; }
-  });
-  profile.append(el('div', { class: 'profile-fields' }, field('interfaceLanguage', select('interfaceLanguage', [{ value: '', label: 'automatic' }, ...languages.map(l => ({ value: l.code, text: l.name }))], cookie('iptv_lang'), v => changeLanguage(v))), field('display.size', scale), field('name', name)), el('p', { class: 'muted display-help', text: 'display.help' }), el('div', { class: 'actions' }, button('save', async () => { await api('/api/me', { name: name.value }, 'PUT'); await ctx.reloadMe(); notice('saved'); }), button('profile.changePin', async () => { const currentPin = ctx.me.hasPin ? await prompt('profile.currentPin', 'password') : ''; if (currentPin === null) return; const pin = await prompt('profile.newPin', 'password'); if (pin !== null) await api('/api/me', { currentPin, pin }, 'PUT').then(() => notice('saved')); }), button('switchProfile', ctx.selectProfile, 'user')));
-  view.insertBefore(profile, languagesPanel);
-  const playback = el('section', { class: 'panel' }, el('h2', { text: 'playback' }));
-  playback.append(field('subtitles', select('subtitles', [{ value: 'off', label: 'off' }, { value: 'foreign', label: 'subtitles.foreign' }, { value: 'always', label: 'always' }], ctx.data.prefs.subsMode || 'off', v => prefs({ subsMode: v }))));
-  for (const [name, label] of [['autoplayNext', 'autoplayNext'], ['autoSkipIntro', 'skipIntro'], ['reduceMotion', 'reduceMotion'], ['historyPaused', 'history.pause'], ['presence', 'presence'], ['dataSaver', 'dataSaver']]) { const input = el('input', { type: 'checkbox', checked: !!ctx.data.prefs[name], onchange: () => { void prefs({ [name]: input.checked }).catch(notifyError); } }); const control = field(label, input); control.classList.add('toggle-field'); playback.append(control); }
-  view.append(playback);
-  const device = el('section', { class: 'panel' }, el('h2', { text: 'thisDevice' }), field('interface', select('interface', [{ value: 'modern', label: 'modern' }, { value: 'legacy', label: 'legacy' }], 'modern', async v => { if (v === 'legacy') { await ctx.player.stop(); setCookie('iptv_ui', 'legacy'); location.assign('/legacy' + (location.hash || '#/home')); } })), button('parental.lock', () => api('/api/parental/lock', {}).then(() => notice('saved'))), button('signOut', async () => { if (await confirm('signOut.confirm')) { await ctx.player.stop(); await api('/api/logout', {}); location.assign('/modern'); } }));
-  // "Who's watching?" each time the app opens on this device (the default), or straight into the last profile.
-  const ask = el('input', { type: 'checkbox', checked: asksWhoIsWatching(), onchange: () => { setAskWhoIsWatching(ask.checked); notice(ask.checked ? 'whoWatching.asks' : 'whoWatching.straight'); } });
-  const askField = field('whoWatching.ask', ask); askField.classList.add('toggle-field'); device.querySelector('.field')?.after(askField);
-  view.append(device);
-  device.append(el('div', { class: 'app-refresh' }, button('app.refresh', ctx.reloadApp, 'refresh'), el('p', { class: 'muted', text: 'app.refreshHelp' })));
-  const advanced = el('section', { class: 'panel' }, el('h2', { text: 'advanced' }), link('bookmarks', '#/bookmarks', 'list', 'button'), link('downloads', '#/downloads', 'download', 'button'), link('sports', '#/sports', 'star', 'button'), link('sharedLists', '#/sharedLists', 'user', 'button'), link('wishlist', '#/wishlist', 'star', 'button'), link('viewing', '#/viewing', 'info', 'button'), link('history', '#/history', 'guide', 'button'), link('queue', '#/queue', 'series', 'button'));
-  view.append(advanced);
-  languagesPanel.dataset.section = 'languages'; playback.dataset.section = 'playback'; device.dataset.section = 'device'; advanced.dataset.section = 'device';
-  for (const section of [profile, languagesPanel, playback, device, advanced]) section.hidden = section.dataset.section !== current;
-}
 export function more(ctx: Context, view: HTMLElement) {
   view.append(heading('more'));
   const groups: { title: string; links: [string, string, string, string][] }[] = [
@@ -400,5 +389,5 @@ export const screens: Record<string, (ctx: Context, view: HTMLElement, args: str
   person: (c, v, a, p) => person(c, v, a[0], p), title: (c, v, a, p) => title(c, v, a[0], p.get('play') === '1'), channel: (c, v, a) => title(c, v, a[0]), guide: (c, v, _, p) => guide(c, v, p), recordings, remote,
   messages: (c, v, a) => social(c, v, 'messages', a[0]), parties: (c, v) => social(c, v, 'parties'), party: (c, v, a) => party(c, v, a[0]), sharedLists: (c, v) => social(c, v, 'sharedLists'),
   history: (c, v) => library(c, v, 'history'), queue: (c, v) => library(c, v, 'queue'), wishlist: (c, v) => library(c, v, 'wishlist'), alerts: (c, v) => library(c, v, 'alerts'), viewing: (c, v) => library(c, v, 'viewing'), bookmarks: (c, v) => library(c, v, 'bookmarks'), onlater: (c, v) => library(c, v, 'onlater'),
-  multiview, downloads, sports, settings, more, admin: (c, v, a) => adminScreen(c, v, a[0] || 'overview'),
+  multiview, downloads, sports, settings: settingsPage, more, admin: (c, v, a) => adminScreen(c, v, a[0] || 'overview'),
 };

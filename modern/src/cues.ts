@@ -23,7 +23,8 @@ export interface CueHost {
   seek: (position: number) => unknown;
   /** What plays after this, if anything. */
   next: () => Promise<Item | undefined>;
-  play: (item: Item) => unknown;
+  /** automatic: it started by itself (the countdown, or credits skipped by the setting), not by someone's press. */
+  play: (item: Item, automatic: boolean) => unknown;
   /** The video is over and nothing follows. */
   leave: () => void;
 }
@@ -55,6 +56,7 @@ export class PlaybackCues {
     if (cue === 'next') { void this.offerNext(); return; }
     const end = this.markers[cue]!.end;
     if (cue === 'intro' && this.host.prefs().autoSkipIntro) { this.passed.add(cue); void this.host.seek(end); return; }
+    if (cue === 'credits' && this.host.prefs().autoSkipCredits) { this.passed.add(cue); void this.host.seek(end); return; }
     this.open(cue, () => [el('button', { type: 'button', class: 'button cue-skip', 'data-control': 'cue.' + cue, onclick: () => { this.passed.add(cue); this.close(); void this.host.seek(end); } }, icon('next'), live(() => t('cue.' + cue)))]);
   }
   /** The video reached its end: the card shows now when the credits didn't already bring it. */
@@ -81,8 +83,10 @@ export class PlaybackCues {
     if (!next) { this.passed.add('next'); if (this.ended) this.host.leave(); return; }
     if (this.shown || (!this.ended && cueAt(this.host.position(), this.host.total(), this.markers) !== 'next')) return;
     const automatic = this.host.prefs().autoplayNext !== false, [left, setLeft] = createSignal(automatic ? COUNTDOWN : 0);
-    const play = () => { clearInterval(timer); this.passed.add('next'); void this.host.play(next); };
-    const timer = setInterval(() => { if (!automatic || (this.host.video.paused && !this.ended)) return; if (left() <= 1) play(); else setLeft(left() - 1); }, 1000);
+    const play = (byItself = false) => { clearInterval(timer); this.passed.add('next'); void this.host.play(next, byItself); };
+    // Skipping the end credits by the setting: the next episode at once, without its countdown.
+    if (automatic && this.host.prefs().autoSkipCredits && !this.ended) { this.passed.add('next'); void this.host.play(next, true); return; }
+    const timer = setInterval(() => { if (!automatic || (this.host.video.paused && !this.ended)) return; if (left() <= 1) play(true); else setLeft(left() - 1); }, 1000);
     this.open('next', () => {
       const art = el('div', { class: 'cue-art' }), still = picture([next.i2, next.i, next.bd], 342, () => art.prepend(icon('play'))); if (still) art.append(still);
       const episode = next.t === 'episode' && !!next.s && !!next.e;
@@ -90,7 +94,7 @@ export class PlaybackCues {
         live(() => t(episode ? 'cue.nextEpisode' : 'cue.upNext')),
         live(() => [episode ? t('episode.short', { s: number(next.s!), n: number(next.e!) }) : '', next.et || next.n].filter(Boolean).join(' · '), 'strong'),
         el('div', { class: 'cue-actions' },
-          el('button', { type: 'button', class: 'button primary', 'data-control': 'cue.play', onclick: play }, icon('play'), live(() => left() ? t('cue.playIn', { seconds: number(left()) }) : t('play'))),
+          el('button', { type: 'button', class: 'button primary', 'data-control': 'cue.play', onclick: () => play() }, icon('play'), live(() => left() ? t('cue.playIn', { seconds: number(left()) }) : t('play'))),
           el('button', { type: 'button', class: 'button', 'data-control': 'cancel', text: 'cancel', onclick: () => { this.back(); } })))];
     }, () => clearInterval(timer));
   }

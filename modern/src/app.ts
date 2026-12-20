@@ -7,10 +7,18 @@ import { Catalog } from './catalog';
 import { Player } from './player';
 import { channelsAround } from './zapping';
 import { upNext } from './up-next';
-import { claimChannelKeys } from './platform';
+import { claimChannelKeys, isTelevision } from './platform';
 import { avatar } from './avatar';
 import { pinPad } from './pin-pad';
 import { markEntered, straightIn } from './who';
+import { deviceName } from './device';
+import { touched } from './still-watching';
+import { isLive } from './programmes';
+import { setAway } from './playback-prefs';
+import { notify } from './notifications';
+import { closeIdle, idleScreen, rearmIdle } from './idle-screen';
+import { applySubStyle } from './subtitle-style';
+import { listenForInstall } from './device-dialogs';
 import { screens } from './screens';
 import { downloads } from './extras';
 import { PersonalState } from './personal-state';
@@ -25,13 +33,17 @@ let currentRoute = '', routeAbort: AbortController | undefined, eventSource: Eve
 let miniReturn: HTMLButtonElement | undefined;
 const nav = new Navigation(() => { if (history.length > 1 && currentRoute !== '#/home') history.back(); else if (currentRoute !== '#/home') go('home'); else exitTV(); });
 const reloadApp = watchAppUpdates(() => nav.save(currentRoute));
+listenForInstall();
 // The installed Android wrapper dispatches Back only when this handshake exists.
 // This marker implements that contract without loading any Legacy application code.
 if ((window as any).TvApp) { const bridge = (window as any).V ||= {}; bridge.router ||= { modern: true }; }
 function exitTV() { const w = window as any; if (w.TvApp?.exit) w.TvApp.exit(); else if (w.tizen?.application) w.tizen.application.getCurrentApplication().exit(); else if (w.PalmSystem?.platformBack) w.PalmSystem.platformBack(); }
 function go(path: string) { const hash = '#/' + path; if (location.hash === hash) render(); else location.hash = hash; }
 function chooseMenu(path: string) { nav.select('#/' + path); toggleDrawer(false, false); document.body.classList.add('sidebar-dismissed'); go(path); }
-async function reloadMe() { const [me, follow] = await Promise.all([api('/api/me'), api('/api/series-follow').catch(() => undefined)]); ctx.me = me.profile; ctx.personal.replace(me.data, follow); ctx.settings = me.settings; document.documentElement.classList.toggle('reduce-motion', !!ctx.data.prefs.reduceMotion); }
+async function reloadMe() { const [me, follow] = await Promise.all([api('/api/me'), api('/api/series-follow').catch(() => undefined)]); ctx.me = me.profile; ctx.personal.replace(me.data, follow); ctx.settings = me.settings; document.documentElement.classList.toggle('reduce-motion', !!ctx.data.prefs.reduceMotion);
+  // (The picture and name in the menu and the header, after they changed.)
+  for (const node of Array.from(document.querySelectorAll('.profile-button .avatar, .header-profile .avatar'))) node.replaceWith(avatar(ctx.me));
+  const name = document.querySelector('.profile-button .profile-copy'); if (name) name.textContent = ctx.me.name; }
 function open(item: Item) { capturePoster(item); go((item.t === 'live' || item.t === 'radio' ? 'channel/' : 'title/') + key(item.t === 'episode' ? item.sk || item.k : item.k)); }
 function render() {
   if (!ctx || !main) return;
@@ -79,7 +91,14 @@ function shell() {
       root.classList.toggle('reduce-motion', !!prefs.reduceMotion); if (prefs.reduceMotion) cancelMotion();
       const scale = Math.max(.75, Math.min(1.25, Number(prefs.uiScale) || 1));
       root.style.setProperty('--ui-scale', String(scale)); root.dataset.density = scale < .9 ? 'compact' : scale < 1 ? 'balanced' : 'comfortable';
+      applySubStyle(prefs);
+      // The moving background: off unless turned on (a TV or a slow phone draws it slowly). The phone dock: a phone held
+      // upright plays in a strip at the top with the page below, unless the profile or the admin turned it off.
+      root.classList.toggle('moving-bg', prefs.movingBg === true && !prefs.reduceMotion);
+      root.classList.toggle('phone-dock', prefs.phoneDock !== false && ctx.settings.phoneDock !== false && !isTelevision());
     });
+    let idleSetting = ctx.personal.read().prefs?.idleScreen;
+    createEffect(() => { const value = ctx.personal.read().prefs?.idleScreen; if (value !== idleSetting) { idleSetting = value; rearmIdle(); } });
     // What the home page is made of: the titles kept out of it and the profile's own lists.
     const homeSignature = () => { const data = ctx.personal.read(); return JSON.stringify([excludedKeys(data), data.homeRows || null]); };
     let discovery = homeSignature(), refreshDiscovery: ReturnType<typeof setTimeout>;
@@ -108,23 +127,23 @@ async function enter() {
   const personal = new PersonalState(state.data, follow);
   nav.profile(state.profile.id);
   const catalog = new Catalog();
-  ctx = { boot, me: state.profile, get data() { return personal.read(); }, set data(data) { personal.replace(data); }, personal, settings: state.settings, catalog, signal: new AbortController().signal, mount: fn => fn(), go, refresh: render, reloadMe, reloadApp, open, selectProfile: () => { void profiles(); }, player: undefined as any };
+  ctx = { boot, me: state.profile, get data() { return personal.read(); }, set data(data) { personal.replace(data); }, personal, settings: state.settings, catalog, signal: new AbortController().signal, mount: fn => fn(), go, refresh: render, reloadMe, reloadApp, reconnect: () => connect(), open, selectProfile: () => { void profiles(); }, player: undefined as any };
   ctx.player = new Player(() => ctx.data.prefs || {}, () => ctx.data.progress || {}, undefined, () => ctx.settings);
   ctx.player.onMini = mini => { if (miniReturn) miniReturn.hidden = !mini; if (mini) nav.restore(currentRoute); };
   ctx.player.onProgress = (k, value) => personal.progress(k, value);
-  ctx.player.onStop = () => { nav.restore(currentRoute); };
+  ctx.player.onStop = () => { nav.restore(currentRoute); pushState(); };
   ctx.player.onPresence = playing => { if (ctx.player.conn) void api('/api/presence', { conn: ctx.player.conn, playing }).catch(() => {}); };
-  ctx.player.onStarted = item => { if (ctx.data.queue?.some((q: any) => q.k === item.k || q.k === item.sk)) void api('/api/queue', { op: 'played', k: item.k, sk: item.sk }).then(d => { personal.update({ queue: d.queue }); }); };
+  ctx.player.onStarted = item => { pushState(); closeIdle(); if (ctx.data.queue?.some((q: any) => q.k === item.k || q.k === item.sk)) void api('/api/queue', { op: 'played', k: item.k, sk: item.sk }).then(d => { personal.update({ queue: d.queue }); }); };
   ctx.player.next = item => upNext(ctx, item);
   ctx.player.channels = item => channelsAround(ctx, item, currentRoute);
-  claimChannelKeys(); await catalog.load(); shell(); connect();
+  claimChannelKeys(); await catalog.load(); shell(); connect(); idleScreen(() => ctx);
   let pending = 0;
   catalog.onLoad(() => { if (document.body.dataset.page !== 'home') return; clearTimeout(pending); pending = window.setTimeout(render, 500); });
 }
 function connect() {
   eventSource?.close();
-  eventSource = new EventSource(`/api/events?device=${key(deviceId)}&name=${key(navigator.userAgent.includes('Android') ? 'Superstation Modern TV' : 'Superstation Modern')}`);
-  eventSource.addEventListener('hello', e => { ctx.player.conn = JSON.parse((e as MessageEvent).data).conn; setConnection(ctx.player.conn); });
+  eventSource = new EventSource(`/api/events?device=${key(deviceId)}&name=${key(deviceName())}`);
+  eventSource.addEventListener('hello', e => { const hello = JSON.parse((e as MessageEvent).data); ctx.player.conn = hello.conn; setConnection(ctx.player.conn); setAway(!!hello.away); });
   eventSource.addEventListener('data', () => { void reloadMe().catch(notifyError); });
   eventSource.addEventListener('progress', e => { const d = JSON.parse((e as MessageEvent).data); ctx.personal.progress(d.k, d.rec); });
   eventSource.addEventListener('catalog', () => { void ctx.catalog.load().catch(notifyError); });
@@ -132,17 +151,47 @@ function connect() {
   eventSource.addEventListener('time-up', () => { void ctx.player.stop(); notice('parental.timeUp', true); });
   eventSource.addEventListener('screentime', e => { const state = JSON.parse((e as MessageEvent).data); if (state.stop) { void ctx.player.stop(); notice('parental.timeUp', true); } });
   eventSource.addEventListener('remote-ask', e => { const request = JSON.parse((e as MessageEvent).data); void modal('remote.permission', (body, close) => { body.append(el('p', { content: request.from + ' · ' + request.device }), button('allow', async () => { await api(`/api/remote-ask/${key(request.id)}`, { ok: true }); close(); }), button('deny', async () => { await api(`/api/remote-ask/${key(request.id)}`, { ok: false }); close(); })); }); });
+  eventSource.addEventListener('notify', e => { notify(JSON.parse((e as MessageEvent).data)); });
+  // (A phone's remote page: what the screen it controls is playing.)
+  eventSource.addEventListener('devstate', e => { window.dispatchEvent(new CustomEvent('superstation:devstate', { detail: JSON.parse((e as MessageEvent).data) })); });
   eventSource.addEventListener('kicked', () => { void ctx.player.stop(); notice('playback.takenOver', true); });
 }
+// Phones remote-controlling this screen ask to follow it ("watch"): what plays here is sent to them (/api/devices/state),
+// the way Legacy's screens do, so either app's remote shows it.
+const watchers = new Map<string, number>();
+let statePending = 0, stateTimer = 0;
+function remoteState(): RecordData {
+  const p = ctx?.player, it = p?.item, video = p?.video;
+  if (!it || !video || p.previewing) return { idle: true, profile: ctx?.me?.name };
+  const episode = it.t === 'episode';
+  return { k: it.k, t: it.t, n: it.n, sub: episode && it.s && it.e ? t('episode.short', { s: number(it.s), n: number(it.e) }) + (it.et ? ' · ' + it.et : '') : '', i: it.i || '', no: it.no || 0,
+    pos: Math.round(p.position), dur: Math.round(p.runtime || 0), vod: !isLive(it), paused: video.paused, started: true, vol: Math.round(video.volume * 100) / 100, muted: video.muted,
+    subs: null, audio: null, next: episode, prev: false, msg: '', sleep: 0, profile: ctx.me.name };
+}
+function pushState() {
+  const now = Date.now();
+  if (now - statePending < 700) { clearTimeout(stateTimer); stateTimer = window.setTimeout(pushState, 700); return; }
+  statePending = now;
+  const to = [...watchers].filter(([, until]) => until > now).map(([conn]) => conn);
+  for (const [conn, until] of watchers) if (until <= now) watchers.delete(conn);
+  if (!to.length || !ctx?.player?.conn) return;
+  void api('/api/devices/state', { conn: ctx.player.conn, to, state: remoteState() }).catch(() => {});
+}
+setInterval(() => { if (watchers.size) pushState(); }, 2000);
 async function command(c: RecordData) {
   const p = ctx.player, video = p.video;
+  if (c.cmd === 'watch' || c.cmd === 'unwatch') { if (c.conn) { if (c.cmd === 'watch') watchers.set(String(c.conn), Date.now() + 30e3); else watchers.delete(String(c.conn)); } pushState(); return; }
+  touched();
+  if (c.cmd === 'zap' && p.item && isLive(p.item)) { await p.zap(Number(c.dir) || 1); pushState(); return; }
+  if (c.cmd === 'next' && p.item) { if (isLive(p.item)) await p.zap(1); else { const next = await upNext(ctx, p.item); if (next) await p.play(next); } pushState(); return; }
   if (c.cmd === 'key') { if (c.key === 'Enter') (document.activeElement as HTMLElement)?.click(); else document.dispatchEvent(new KeyboardEvent('keydown', { key: c.key, bubbles: true })); }
   else if (c.cmd === 'nav') go(c.to + (c.q ? '?q=' + key(c.q) : ''));
   else if (c.cmd === 'stop' || c.cmd === 'takeover') await p.stop();
   else if (c.cmd === 'play' && c.k) await p.play(await ctx.catalog.detail(c.k), { start: c.pos || 0 });
   else if (c.cmd === 'toggle') await p.toggle(); else if (c.cmd === 'pause') video?.pause(); else if (c.cmd === 'resume') await video?.play();
   else if (c.cmd === 'seek') await p.seek(c.pos); else if (c.cmd === 'skip') await p.seek(p.position + c.d);
-  else if (c.cmd === 'volume' && video) video.volume = Math.max(0, Math.min(1, c.v)); else if (c.cmd === 'mute' && video) video.muted = !video.muted;
+  else if (c.cmd === 'volume' && video) video.volume = Math.max(0, Math.min(1, c.v)); else if (c.cmd === 'mute' && video) video.muted = typeof c.on === 'boolean' ? c.on : !video.muted;
+  pushState();
 }
 async function profiles() {
   if (ctx?.player) await ctx.player.stop();

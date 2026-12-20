@@ -1,5 +1,6 @@
 import { api, LRU } from './api';
 import { locale } from './i18n';
+import { liteCatalog } from './device';
 import type { Item, RecordData } from './types';
 export class Catalog {
   private worker = new Worker('/modern/assets/catalog-worker.js?v=' + encodeURIComponent(document.querySelector<HTMLMetaElement>('meta[name=modern-version]')?.content || ''));
@@ -11,7 +12,7 @@ export class Catalog {
   constructor() { this.worker.onmessage = e => { const r = e.data; if (r.event === 'progress') { this.update(r.data); return; } const pending = this.requests.get(r.id); this.requests.delete(r.id); if (r.error) pending?.reject(new Error(r.error)); else pending?.resolve(r.data); }; }
   private update(data: any) { Object.assign(this, data); for (const f of this.listeners) f(); }
   private call<T>(action: string, options = {}): Promise<T> { return new Promise((resolve, reject) => { const id = ++this.seq; this.requests.set(id, { resolve, reject }); this.worker.postMessage({ id, action, options }); }); }
-  async load() { this.details.clear(); const data = await this.call<any>('load'); this.update(data); }
+  async load() { this.details.clear(); const data = await this.call<any>('load', { lite: liteCatalog() }); this.update(data); }
   onLoad(fn: () => void) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   query(options: RecordData = {}) { return this.call<{ total: number; items: Item[]; groups: string[]; index: number; close: boolean }>('query', { ...options, locale: locale() }); }
   get(keys: string[]) { return this.call<Item[]>('get', { keys }); }

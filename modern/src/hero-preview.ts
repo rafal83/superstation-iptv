@@ -4,6 +4,7 @@ import { button, el, icon, live } from './dom';
 import { locale, onLanguage, t } from './i18n';
 import type { Context } from './context';
 import type { Item } from './types';
+import { previewsOn } from './playback-prefs';
 import { youtubeAPI, youtubeEmbed } from './youtube';
 // Crops YouTube's title overlay and most trailers' own black bars out of the frame.
 const ZOOM = 1.34;
@@ -19,7 +20,7 @@ export function heroPreview(ctx: Context, hero: HTMLElement, featured: Item, fou
   const controls = el('div', { class: 'hero-preview-controls', hidden: true }, toggle, sound);
   hero.prepend(layer); (hero.querySelector('.detail-header') || hero).append(controls);
   const blocked = () => document.hidden || !visible || !!document.querySelector('#playback .player,dialog[open]') || document.body.classList.contains('sidebar-open');
-  const automatic = () => { const prefs = ctx.personal.read().prefs || {}; return !prefs.reduceMotion && !prefs.dataSaver && !window.matchMedia('(prefers-reduced-motion: reduce)').matches; };
+  const automatic = () => previewsOn(ctx.personal.read().prefs || {}, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const destroy = () => { version++; clearTimeout(loadTimer); ready = false; busy = false; player?.destroy(); player = undefined; layer.replaceChildren(); setPlaying(false); hero.classList.remove('preview-playing'); };
   const failure = () => { wanted = false; destroy(); };
   async function start() {

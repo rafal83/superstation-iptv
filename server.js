@@ -1057,6 +1057,11 @@ route('GET', '/api/avatar/:pid', (req, res, p) => {
 // The drawn avatars (a profile's number), as pictures: the same drawings as Legacy's (web/js/avatars.js), so Modern
 // shows the picture each profile chose without carrying their code.
 let avatarArt = null;
+// Which drawings there are, by category (Modern's picture picker): { count, categories: [{ name, from, to }] }.
+route('GET', '/api/avatar-art', () => {
+  if (!avatarArt) avatarArt = require('./web/js/avatars.js').AVATARS;
+  return { count: avatarArt.count, categories: avatarArt.categories.map(({ name, from, to }) => ({ name, from, to })) };
+}, 'site');
 route('GET', '/api/avatar-art/:n', (req, res, p) => {
   if (!avatarArt) avatarArt = require('./web/js/avatars.js').AVATARS;
   const n = Number(String(p.n).replace(/\.svg$/, ''));

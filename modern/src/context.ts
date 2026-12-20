@@ -8,5 +8,7 @@ export interface Context {
   mount: (fn: () => void) => void;
   go: (path: string) => void; refresh: () => void; reloadMe: () => Promise<void>;
   reloadApp: () => Promise<void>;
+  /** Connects this device's live updates again (after its name changed). */
+  reconnect: () => void;
   open: (item: Item) => void; selectProfile: () => void;
 }
