@@ -1054,6 +1054,17 @@ route('GET', '/api/avatar/:pid', (req, res, p) => {
   res.writeHead(200, { 'Content-Type': type, 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=31536000, immutable' });
   res.end(buf);
 }, 'site');
+// The drawn avatars (a profile's number), as pictures: the same drawings as Legacy's (web/js/avatars.js), so Modern
+// shows the picture each profile chose without carrying their code.
+let avatarArt = null;
+route('GET', '/api/avatar-art/:n', (req, res, p) => {
+  if (!avatarArt) avatarArt = require('./web/js/avatars.js').AVATARS;
+  const n = Number(String(p.n).replace(/\.svg$/, ''));
+  if (!Number.isInteger(n) || n < 0) throw new HttpError(404, 'No picture');
+  const svg = Buffer.from(avatarArt.svg(n % avatarArt.count).replace(' aria-hidden="true" focusable="false"', ''));
+  res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Length': svg.length, 'Cache-Control': 'private, max-age=604800', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
+  res.end(svg);
+}, 'site');
 route('PUT', '/api/me/prefs', async (req, res, p, q, ctx) => { const prof = requireProfile(ctx); const r = userdata.setPrefs(prof.id, await readJSON(req)); changed(ctx, prof, 'prefs'); return r; });
 route('DELETE', '/api/me', async (req, res, p, q, ctx) => {
   const prof = requireProfile(ctx);

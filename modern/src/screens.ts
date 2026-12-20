@@ -14,6 +14,7 @@ import { listButton, ratingButton, queueButton, followButton, seenButton, season
 import { excludedKeys, isSeen } from '../shared/seen';
 import { isLive, programmeFeed, programmeInfo } from './programmes';
 import { featuredCarousel } from './featured-carousel';
+import { asksWhoIsWatching, setAskWhoIsWatching } from './who';
 import { heroPreview } from './hero-preview';
 import { guideScreen } from './guide';
 import { openTrailer } from './trailer-player';
@@ -368,6 +369,9 @@ export function settings(ctx: Context, view: HTMLElement, _args?: string[], para
   for (const [name, label] of [['autoplayNext', 'autoplayNext'], ['autoSkipIntro', 'skipIntro'], ['reduceMotion', 'reduceMotion'], ['historyPaused', 'history.pause'], ['presence', 'presence'], ['dataSaver', 'dataSaver']]) { const input = el('input', { type: 'checkbox', checked: !!ctx.data.prefs[name], onchange: () => { void prefs({ [name]: input.checked }).catch(notifyError); } }); const control = field(label, input); control.classList.add('toggle-field'); playback.append(control); }
   view.append(playback);
   const device = el('section', { class: 'panel' }, el('h2', { text: 'thisDevice' }), field('interface', select('interface', [{ value: 'modern', label: 'modern' }, { value: 'legacy', label: 'legacy' }], 'modern', async v => { if (v === 'legacy') { await ctx.player.stop(); setCookie('iptv_ui', 'legacy'); location.assign('/legacy' + (location.hash || '#/home')); } })), button('parental.lock', () => api('/api/parental/lock', {}).then(() => notice('saved'))), button('signOut', async () => { if (await confirm('signOut.confirm')) { await ctx.player.stop(); await api('/api/logout', {}); location.assign('/modern'); } }));
+  // "Who's watching?" each time the app opens on this device (the default), or straight into the last profile.
+  const ask = el('input', { type: 'checkbox', checked: asksWhoIsWatching(), onchange: () => { setAskWhoIsWatching(ask.checked); notice(ask.checked ? 'whoWatching.asks' : 'whoWatching.straight'); } });
+  const askField = field('whoWatching.ask', ask); askField.classList.add('toggle-field'); device.querySelector('.field')?.after(askField);
   view.append(device);
   device.append(el('div', { class: 'app-refresh' }, button('app.refresh', ctx.reloadApp, 'refresh'), el('p', { class: 'muted', text: 'app.refreshHelp' })));
   const advanced = el('section', { class: 'panel' }, el('h2', { text: 'advanced' }), link('bookmarks', '#/bookmarks', 'list', 'button'), link('downloads', '#/downloads', 'download', 'button'), link('sports', '#/sports', 'star', 'button'), link('sharedLists', '#/sharedLists', 'user', 'button'), link('wishlist', '#/wishlist', 'star', 'button'), link('viewing', '#/viewing', 'info', 'button'), link('history', '#/history', 'guide', 'button'), link('queue', '#/queue', 'series', 'button'));

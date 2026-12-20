@@ -5,12 +5,14 @@ import type { Context } from './context';
 import type { RecordData } from './types';
 import { statistics, errorReports } from './admin-reports';
 import { configEditor } from './config-editor';
+import { avatar } from './avatar';
+import { pinPad } from './pin-pad';
 type Spec = { name: string; label: string; type?: string; options?: { value: string; label?: string; text?: string }[]; required?: boolean };
 export function form(specs: Spec[], values: RecordData, save: (values: RecordData) => Promise<unknown>) {
   const inputs = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
   const node = el('form', { class: 'settings-form', onsubmit: async (e: Event) => { e.preventDefault(); const submit = node.querySelector<HTMLButtonElement>('[type=submit]')!; submit.disabled = true; try { const data = Object.fromEntries(specs.map(s => { const i = inputs.get(s.name)!; return [s.name, s.type === 'checkbox' ? (i as HTMLInputElement).checked : s.type === 'number' ? Number(i.value) : i.value]; })); await save(data); notice('saved'); } catch (e) { notifyError(e); } finally { submit.disabled = false; } } });
   for (const s of specs) {
-    const input = s.options ? select(s.label, s.options, String(values[s.name] || ''), () => {}) : s.type === 'textarea' ? el('textarea', { class: 'input', rows: 4, value: values[s.name] || '', label: s.label }) : el('input', { class: s.type === 'checkbox' ? 'checkbox' : 'input', type: s.type || 'text', value: values[s.name] ?? '', checked: !!values[s.name], required: s.required || false, label: s.label, autocomplete: s.type === 'password' ? 'new-password' : 'off' });
+    const input = s.options ? select(s.label, s.options, String(values[s.name] || ''), () => {}) : s.type === 'textarea' ? el('textarea', { class: 'input', rows: 4, value: values[s.name] || '', label: s.label }) : el('input', { class: s.type === 'checkbox' ? 'checkbox' : 'input', type: s.type || 'text', value: values[s.name] ?? '', checked: !!values[s.name], required: s.required || false, label: s.label, autocomplete: s.type === 'password' ? 'new-password' : 'off', ...(s.name === 'pin' ? { inputmode: 'numeric', pattern: '[0-9]{4,8}', maxlength: 8 } : {}) });
     inputs.set(s.name, input); const control = field(s.label, input); if (s.type === 'checkbox') control.classList.add('toggle-field'); if (s.type === 'textarea') control.classList.add('wide-field'); node.append(control);
   }
   node.append(el('button', { type: 'submit', class: 'button primary', text: 'save' })); return node;
@@ -78,7 +80,7 @@ export async function adminScreen(ctx: Context, view: HTMLElement, tab: string) 
               }), el('p', { class: 'muted', text: 'profiles.pinHelp' }));
             }), 'settings'); edit.dataset.focusId = 'edit-profile-' + p.id;
             const roles = [p.admin ? 'admin' : p.manager ? 'manager' : p.kids ? 'kids' : 'profiles.standard', ...(p.priority ? ['priority'] : []), ...(p.hasPin ? ['profiles.locked'] : [])];
-            list.append(el('article', { class: 'admin-profile-row' }, el('span', { class: 'avatar', content: String(p.name).slice(0, 1), 'aria-hidden': true }),
+            list.append(el('article', { class: 'admin-profile-row' }, avatar(p),
               el('div', { class: 'profile-row-copy' }, el('h3', { content: p.name }), el('div', { class: 'profile-roles' }, ...roles.map(role => el('span', { text: role })))),
               el('div', { class: 'actions' }, edit, p.id !== ctx.me.id ? button('delete', async () => { if (await confirm()) await api(`/api/admin/profiles/${key(p.id)}`, undefined, 'DELETE').then(ctx.refresh); }, 'close') : null)));
           }
@@ -102,7 +104,7 @@ export async function adminScreen(ctx: Context, view: HTMLElement, tab: string) 
         case 'parental': {
           const d = await api('/api/admin/locks', undefined, 'GET', ctx.signal);
           ctx.mount(() => {
-            content.append(el('section', { class: 'panel' }, el('h2', { text: 'parental' }), button('parental.setPin', async () => { const pin = await prompt('parental.pin', 'password'); if (pin !== null) await api('/api/admin/parental-pin', { pin }, 'PUT').then(() => notice('saved')); }),
+            content.append(el('section', { class: 'panel' }, el('h2', { text: 'parental' }), button('parental.setPin', async () => { if (await pinPad({ title: 'parental.pin', check: pin => api('/api/admin/parental-pin', { pin }, 'PUT') })) notice('saved'); }),
               button('parental.lockGroup', async () => { const value = await prompt('category'); if (value) await api('/api/admin/locks/toggle', { kind: 'group', value, on: true }).then(ctx.refresh); })));
             for (const group of d.groups || []) content.append(el('article', { class: 'panel list-entry' }, el('span', { content: group }), button('parental.unlock', () => api('/api/admin/locks/toggle', { kind: 'group', value: group, on: false }).then(ctx.refresh))));
             for (const item of d.keys || []) content.append(el('article', { class: 'panel list-entry' }, el('span', { content: item.n || item.k }), button('parental.unlock', () => api('/api/admin/locks/toggle', { kind: 'key', value: item.k, on: false }).then(ctx.refresh))));

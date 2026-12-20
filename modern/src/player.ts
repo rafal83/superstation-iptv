@@ -182,7 +182,7 @@ export class Player {
       this.layer.addEventListener('player-sources', e => { sources.disabled = Number((e as CustomEvent).detail) < 2; });
     });
     try {
-      if (item.lk) { const { prompt } = await import('./dom'); const pin = await prompt('parental.pin', 'password'); if (pin === null) return this.stop(); await api('/api/parental/unlock', { pin }, 'POST', signal); }
+      if (item.lk) { const { pinPad } = await import('./pin-pad'); if (!await pinPad({ title: 'parental.pin', check: pin => api('/api/parental/unlock', { pin }, 'POST', signal) })) return this.stop(); }
       const copies = await api('/api/play/sources', { k: item.k, sk: item.sk, origin: location.origin }, 'POST', signal);
       if (ticket !== this.version) return;
       if (copies.allBusy) throw new Error(t('sources.busy'));

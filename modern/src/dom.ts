@@ -41,6 +41,7 @@ const paths: Record<string, string> = {
   full: 'M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15', pip: 'M3 5H21V19H3ZM12 11H19V17H12Z', download: 'M12 3V16M6 10 12 16 18 10M3 21H21', guide: 'M3 3H21V21H3ZM3 9H21M9 9V21M9 15H21',
   mute: 'M11 4 6 9H2V15H6L11 20ZM23 9 17 15M17 9 23 15', audio: 'M4 9V15M8 6V18M12 3V21M16 7V17M20 10V14',
   radio: 'M3 8H21V21H3ZM5 8 18 2M17 13H19M17 17H19M12 15A3 3 0 1 1 6 15A3 3 0 1 1 12 15', star: 'M12 2 15 8 22 9 17 14 18 22 12 18 6 22 7 14 2 9 9 8Z',
+  lock: 'M6 11H18V21H6ZM8.5 11V7.5A3.5 3.5 0 0 1 15.5 7.5V11', erase: 'M9 5H21V19H9L3 12ZM12 9 17 14M17 9 12 14',
 };
 export function icon(name: string) { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'icon'); const p = document.createElementNS(svg.namespaceURI, 'path'); p.setAttribute('d', paths[name] || paths.info); svg.append(p); return svg; }
 export function button(id: string, action: () => unknown, symbol?: string, cls = '') {

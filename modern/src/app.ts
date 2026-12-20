@@ -1,13 +1,16 @@
 import { createRoot, getOwner, runWithOwner, onCleanup, createEffect } from 'solid-js';
 import { api, ApiError, key, deviceId, setCookie, setConnection } from './api';
 import { initI18n, t, languages, changeLanguage, locale, duration, number, onLanguage } from './i18n';
-import { el, button, link, field, select, prompt, notifyError, notice, modal, live, icon } from './dom';
+import { el, button, link, field, select, prompt, notifyError, notice, modal, live, icon, tr } from './dom';
 import { Navigation } from './navigation';
 import { Catalog } from './catalog';
 import { Player } from './player';
 import { channelsAround } from './zapping';
 import { upNext } from './up-next';
 import { claimChannelKeys } from './platform';
+import { avatar } from './avatar';
+import { pinPad } from './pin-pad';
+import { markEntered, straightIn } from './who';
 import { screens } from './screens';
 import { downloads } from './extras';
 import { PersonalState } from './personal-state';
@@ -70,7 +73,7 @@ function shell() {
     side.addEventListener('click', event => { const target = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#/"]'); if (target && side.contains(target)) { event.preventDefault(); chooseMenu(target.getAttribute('href')!.slice(2)); } });
     const links: [string, string, string][] = [['search', 'search', 'search'], ['home', 'home', 'home'], ['live', 'liveTV', 'live'], ['guide', 'guide', 'guide'], ['movies', 'movies', 'film'], ['series', 'series', 'series'], ['mine', 'myList', 'list'], ['more', 'more', 'dots']];
     for (const [path, label, symbol] of links) { if (ctx.settings.off?.[path]) continue; const a = link(label, '#/' + path, symbol, 'nav-link'); a.dataset.page = path; a.dataset.focusId = 'nav-' + path; createEffect(() => { a.setAttribute('aria-label', t(label)); a.setAttribute('title', t(label)); }); side.querySelector('nav')!.append(a); }
-    const profileButton = el('button', { type: 'button', class: 'profile-button', label: 'profile', 'data-focus-id': 'profile', onclick: () => chooseMenu('settings?section=profile') }, el('span', { class: 'avatar', content: ctx.me.name.slice(0, 1) }), el('span', { class: 'profile-copy', content: ctx.me.name })); side.append(profileButton);
+    const profileButton = el('button', { type: 'button', class: 'profile-button', label: 'profile', 'data-focus-id': 'profile', onclick: () => chooseMenu('settings?section=profile') }, avatar(ctx.me), el('span', { class: 'profile-copy', content: ctx.me.name })); side.append(profileButton);
     createEffect(() => {
       const prefs = ctx.personal.read().prefs || {}, root = document.documentElement;
       root.classList.toggle('reduce-motion', !!prefs.reduceMotion); if (prefs.reduceMotion) cancelMotion();
@@ -86,7 +89,7 @@ function shell() {
     const menuButton = el('button', { type: 'button', id: 'menu-toggle', class: 'menu-toggle icon-button', label: 'navigation', 'aria-controls': 'main-navigation', 'aria-expanded': 'false', onclick: () => toggleDrawer(!document.body.classList.contains('sidebar-open')) }, icon('menu'));
     side.id = 'main-navigation';
     miniReturn = button('player.return', () => ctx.player.expand(), 'full', 'icon-button'); miniReturn.hidden = !ctx.player.layer?.classList.contains('mini');
-    const header = el('header', { class: 'topline' }, menuButton, el('a', { class: 'wordmark', href: '#/home', 'data-spatial-skip': '', content: ctx.settings.brand?.name || 'Superstation' }), el('div', { class: 'topline-actions' }, miniReturn, el('a', { href: '#/alerts', class: 'icon-button', label: 'alerts' }, icon('bell')), el('a', { href: '#/settings?section=profile', class: 'header-profile', label: 'profile' }, el('span', { class: 'avatar', content: ctx.me.name.slice(0, 1) }))));
+    const header = el('header', { class: 'topline' }, menuButton, el('a', { class: 'wordmark', href: '#/home', 'data-spatial-skip': '', content: ctx.settings.brand?.name || 'Superstation' }), el('div', { class: 'topline-actions' }, miniReturn, el('a', { href: '#/alerts', class: 'icon-button', label: 'alerts' }, icon('bell')), el('a', { href: '#/settings?section=profile', class: 'header-profile', label: 'profile' }, avatar(ctx.me))));
     const dock = el('nav', { class: 'mobile-nav', id: 'mobile-nav', label: 'navigation' });
     for (const [path, label, symbol] of [['home', 'home', 'home'], ['live', 'liveTV', 'live'], ['search', 'search', 'search'], ['more', 'more', 'dots'], ['settings?section=profile', 'profile', 'user']]) { const a = link(label, '#/' + path, symbol, 'dock-link'); a.dataset.page = path.split('?')[0]; a.dataset.focusId = 'dock-' + path; dock.append(a); }
     const backdrop = el('button', { type: 'button', id: 'nav-backdrop', class: 'nav-backdrop', label: 'navigation.close', tabindex: -1, onclick: () => toggleDrawer(false) });
@@ -98,6 +101,7 @@ function shell() {
   render();
 }
 async function enter() {
+  markEntered();
   eventSource?.close(); ctx?.catalog?.destroy(); await ctx?.player?.destroy();
   const boot = await api('/api/boot');
   const [state, follow] = await Promise.all([api('/api/me'), api('/api/series-follow').catch(() => undefined)]);
@@ -146,9 +150,28 @@ async function profiles() {
   authDispose?.(); routeDispose?.(); shellDispose?.();
   authDispose = createRoot(dispose => {
     const grid = el('div', { class: 'profiles-grid' });
-    for (const p of [...boot.profiles, ...(boot.guest ? [boot.guest] : [])] as Profile[]) grid.append(el('button', { type: 'button', class: 'profile-card', onclick: async () => { try { const pin = p.hasPin ? await prompt('profile.pin', 'password') : undefined; if (pin === null) return; await api(`/api/profiles/${key(p.id)}/select`, { pin, remember: true }); await enter(); } catch (e) { notifyError(e); } } }, el('span', { class: 'avatar large', content: p.name.slice(0, 1) }), el('strong', { content: p.name }), p.hasPin ? el('span', { text: 'locked' }) : null));
-    grid.append(button('profiles.add', async () => { const name = await prompt('name'); if (name) { await api('/api/profiles', { name }); await profiles(); } }, 'list', 'glass'));
-    app.replaceChildren(el('main', { class: 'auth-screen' }, el('h1', { text: 'whoWatching' }), grid)); app.removeAttribute('aria-busy'); return dispose;
+    let choosing = false;
+    // A profile behind a PIN opens without it when this device was trusted with it lately; otherwise the pad asks.
+    const choose = async (p: Profile) => {
+      if (choosing) return; choosing = true;
+      try {
+        const select = (pin?: string) => api(`/api/profiles/${key(p.id)}/select`, pin === undefined ? {} : { pin, remember: true });
+        try { await select(); }
+        catch (e) { if (!(e instanceof ApiError) || e.status !== 401 || !p.hasPin) throw e; if (!await pinPad({ title: 'profile.pin', profile: p, check: pin => select(pin) })) return; }
+        await enter();
+      } catch (e) { notifyError(e); } finally { choosing = false; }
+    };
+    let last: HTMLElement | undefined;
+    for (const p of [...boot.profiles, ...(boot.guest ? [boot.guest] : [])] as Profile[]) {
+      const card = el('button', { type: 'button', class: 'profile-card', 'data-focus-id': 'profile:' + p.id, 'aria-label': p.hasPin ? `${p.name}, ${t('locked')}` : p.name, onclick: () => choose(p) }, el('span', { class: 'profile-pic' }, avatar(p, 'large'), p.hasPin ? el('span', { class: 'profile-lock' }, icon('lock')) : null), el('strong', { content: p.name }));
+      if (p.id === boot.current) { last = card; card.classList.add('is-last'); }
+      grid.append(card);
+    }
+    grid.append(el('button', { type: 'button', class: 'profile-card profile-add', onclick: async () => { try { const name = await prompt('name'); if (name) { await api('/api/profiles', { name }); await profiles(); } } catch (e) { notifyError(e); } } }, el('span', { class: 'profile-pic' }, el('span', { class: 'avatar large add', 'aria-hidden': 'true' }, icon('list'))), el('strong', { text: 'profiles.add' })));
+    app.replaceChildren(el('main', { class: 'auth-screen' }, el('h1', { text: 'whoWatching' }), grid)); app.removeAttribute('aria-busy');
+    // The one who watched last on this device is already chosen: OK goes in.
+    requestAnimationFrame(() => (last || grid.querySelector<HTMLElement>('.profile-card'))?.focus({ preventScroll: true }));
+    return dispose;
   });
 }
 function auth(setup: boolean, brand: string) {
@@ -156,13 +179,13 @@ function auth(setup: boolean, brand: string) {
     const password = el('input', { class: 'input', type: 'password', label: 'password', required: true, autocomplete: setup ? 'new-password' : 'current-password' });
     const name = el('input', { class: 'input', label: 'name', value: '', required: true, autocomplete: 'name' });
     const pin = el('input', { class: 'input', type: 'password', label: 'pin', pattern: '[0-9]{4,8}', inputmode: 'numeric', required: true, autocomplete: 'new-password' });
-    const form = el('form', { class: 'auth-form panel', onsubmit: async (e: Event) => { e.preventDefault(); const b = form.querySelector('button')!; b.disabled = true; try { await api(setup ? '/api/setup' : '/api/login', setup ? { password: password.value, name: name.value, pin: pin.value } : { password: password.value }); setCookie('iptv_ui', 'modern'); const boot = await api('/api/boot'); if (boot.current) await enter(); else await profiles(); } catch (e) { notifyError(e); } finally { b.disabled = false; } } }, el('h1', { content: brand }), el('p', { text: setup ? 'setup.welcome' : 'signIn.welcome' }), setup ? field('name', name) : null, setup ? field('pin', pin) : null, field('password', password), el('button', { type: 'submit', class: 'button primary', text: setup ? 'setup.create' : 'signIn' }), link('legacy', '/legacy', undefined, 'button glass'));
+    const form = el('form', { class: 'auth-form panel', onsubmit: async (e: Event) => { e.preventDefault(); const b = form.querySelector('button')!; b.disabled = true; try { await api(setup ? '/api/setup' : '/api/login', setup ? { password: password.value, name: name.value, pin: pin.value } : { password: password.value }); setCookie('iptv_ui', 'modern'); const boot = await api('/api/boot'); if (straightIn(boot.current)) await enter(); else await profiles(); } catch (e) { notifyError(e); } finally { b.disabled = false; } } }, el('h1', { content: brand }), el('p', { text: setup ? 'setup.welcome' : 'signIn.welcome' }), setup ? field('name', name) : null, setup ? field('pin', pin) : null, field('password', password), el('button', { type: 'submit', class: 'button primary', text: setup ? 'setup.create' : 'signIn' }), link('legacy', '/legacy', undefined, 'button glass'));
     app.replaceChildren(el('main', { class: 'auth-screen' }, form)); app.removeAttribute('aria-busy'); return dispose;
   });
 }
 window.addEventListener('hashchange', () => { toggleDrawer(false, false); if (ctx?.me && main?.isConnected) render(); });
 window.addEventListener('pagehide', () => { if (ctx) nav.save(currentRoute); eventSource?.close(); void ctx?.player?.stop(); });
-void (async () => { await initI18n(); if ('serviceWorker' in navigator && window.isSecureContext) { void navigator.serviceWorker.register('/modern/sw.js', { scope: '/modern', updateViaCache: 'none' }).then(() => navigator.serviceWorker.ready).then(registration => { const send = () => registration.active?.postMessage({ type: 'language', code: locale() }); send(); onLanguage(send); }).catch(() => {}); } const info = await api('/api/modern/bootstrap'); if (!info.signedIn) auth(info.setup, info.brand); else { const boot = await api('/api/boot'); if (boot.current) await enter(); else await profiles(); } })().catch(error => { createRoot(() => {
+void (async () => { await initI18n(); if ('serviceWorker' in navigator && window.isSecureContext) { void navigator.serviceWorker.register('/modern/sw.js', { scope: '/modern', updateViaCache: 'none' }).then(() => navigator.serviceWorker.ready).then(registration => { const send = () => registration.active?.postMessage({ type: 'language', code: locale() }); send(); onLanguage(send); }).catch(() => {}); } const info = await api('/api/modern/bootstrap'); if (!info.signedIn) auth(info.setup, info.brand); else { const boot = await api('/api/boot'); if (straightIn(boot.current)) await enter(); else await profiles(); } })().catch(error => { createRoot(() => {
   const owner = getOwner(), view = el('main', { class: 'view' });
   app.replaceChildren(view); app.removeAttribute('aria-busy');
   const offline = { mount: (fn: () => void) => runWithOwner(owner, fn), refresh: () => { void downloads(offline, view).catch(notifyError); } };

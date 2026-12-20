@@ -1,0 +1,81 @@
+/* Where the focus is, as on the TV platforms (Prime Video): the focused control fills white with dark text, without a
+   frame around it. Pictures — posters, episodes, the banner, guide channels with their logos — keep their white frame,
+   since a fill would hide them. Loaded last, so it decides over the earlier focus rules.
+   (Written without :is()/:has(): the TV browsers this targets are older than both.) */
+
+.button:focus-visible, .remote-navigation .button:focus,
+.icon-button:focus-visible, .remote-navigation .icon-button:focus,
+html .button.round:focus-visible, .remote-navigation .button.round:focus,
+.nav-link:focus-visible, .remote-navigation .nav-link:focus,
+.profile-button:focus-visible, .remote-navigation .profile-button:focus,
+.header-profile:focus-visible, .remote-navigation .header-profile:focus,
+.settings-tab:focus-visible, .remote-navigation .settings-tab:focus,
+.detail-tab:focus-visible, .remote-navigation .detail-tab:focus,
+.admin-nav-link:focus-visible, .remote-navigation .admin-nav-link:focus,
+.feature-link:focus-visible, .remote-navigation .feature-link:focus,
+.person:focus-visible, .remote-navigation .person:focus,
+.person-hit:focus-visible, .remote-navigation .person-hit:focus,
+.epg-programme:focus-visible, .remote-navigation .epg-programme:focus,
+.rating-pill.is-link:focus-visible, .remote-navigation .rating-pill.is-link:focus,
+.episode-seen:focus-visible, .remote-navigation .episode-seen:focus,
+.input:focus-visible, .remote-navigation .input:focus {
+  outline: none; background: #ffffff; border-color: #ffffff; color: #111111; transform: none;
+}
+.input:focus-visible::placeholder, .remote-navigation .input:focus::placeholder { color: #5c5c5c; }
+/* Words that are grey at rest turn dark with the fill. */
+.feature-link:focus-visible small, .remote-navigation .feature-link:focus small,
+.feature-link:focus-visible .icon, .remote-navigation .feature-link:focus .icon,
+.person:focus-visible .person-text > span, .remote-navigation .person:focus .person-text > span,
+.epg-programme:focus-visible *, .remote-navigation .epg-programme:focus * { color: #333333; }
+/* The tab's underline says which one is open; with the fill it would be white on white. */
+.detail-tab { padding-inline: 12px; border-radius: 8px; }
+.detail-tabs { gap: 10px; }
+.detail-tab:focus-visible::after, .remote-navigation .detail-tab:focus::after { background: transparent; }
+/* A round action that is on (in My List, liked, seen) was white too: it says so by its icon now, white being the focus. */
+html .button.round.is-selected { background: #333333e6; color: #ffffff; }
+html .button.round.is-selected .icon { color: #ff4450; }
+html .button.round.is-selected:focus-visible, .remote-navigation .button.round.is-selected:focus { background: #ffffff; color: #111111; }
+
+/* A row of the settings with its switch: the whole row fills (focus-within works on the TV browsers). */
+.toggle-field { padding-inline: 12px; border-radius: 10px; }
+.remote-navigation .toggle-field:focus-within { background: #ffffff; color: #111111; }
+.remote-navigation .toggle-field:focus-within > span { color: #111111; }
+.remote-navigation .toggle-field input:focus { outline: none; }
+
+/* Profiles: the picture of the one in focus is framed and grows a little; their name brightens. */
+.profile-card:focus-visible, .remote-navigation .profile-card:focus { outline: none; }
+.profile-card .avatar { transition: transform .16s var(--ease-out), box-shadow .16s; }
+.profile-card:focus-visible .avatar, .remote-navigation .profile-card:focus .avatar { box-shadow: 0 0 0 4px #111111, 0 0 0 8px #ffffff; transform: scale(1.06); }
+.profile-card strong { color: #b3b3b3; transition: color .16s; }
+.profile-card:hover strong, .profile-card:focus-visible strong, .remote-navigation .profile-card:focus strong { color: #ffffff; }
+.profile-pic { position: relative; display: block; }
+/* Behind a PIN: a padlock on the picture's corner, so every name stays on one line. */
+.profile-lock { position: absolute; inset-block-end: -8px; inset-inline-end: -8px; z-index: 1; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #141414; border: 2px solid #3a3a3a; color: #e0e0e0; }
+.profile-lock .icon { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; }
+/* Adding a profile looks like one more profile. */
+.profile-add { color: var(--text); }
+.avatar.add { background: #262626; color: #cfcfcf; box-shadow: inset 0 0 0 2px #3a3a3a; }
+.avatar.add .icon { width: 42%; height: 42%; fill: none; stroke: currentColor; stroke-width: 1.6; }
+
+/* The profiles' own pictures (drawings or photos) fill their square. */
+.avatar.picture { overflow: hidden; background: #1d1d1d; padding: 0; }
+.avatar.picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.avatar.guest { background: #2e2e2e; color: #d6d6d6; }
+.avatar.guest .icon { width: 55%; height: 55%; }
+
+/* The PIN pad. */
+.pin-dialog { width: min(440px, 94vw); }
+.pin-who { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-block: 2px 14px; }
+.pin-who { gap: 6px; margin-block: 0 8px; }
+.pin-who .avatar.large { width: 64px; height: 64px; border-radius: 16px; font-size: 28px; }
+.pin-dots { display: flex; justify-content: center; gap: 14px; min-height: 20px; margin-block: 8px 6px; }
+.pin-dots i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #8a8a8a; transition: background .1s, border-color .1s; }
+.pin-dots i.on { background: #ffffff; border-color: #ffffff; }
+.pin-error { min-height: 1.5em; margin-block-end: 10px; text-align: center; color: #ff6b72; font-size: .9375rem; }
+.pin-keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.pin-key { min-height: 54px; padding: 0; font-size: 1.375rem; font-weight: 650; }
+.pin-keys .pin-key .icon { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; }
+.pin-dialog .modal-head { padding-block: 16px; }
+.pin-dialog .modal-head h2 { font-size: 1.25rem; }
+.pin-dialog .pin-error { margin-block-end: 8px; }
+.pin-dialog[aria-busy=true] .pin-keys { opacity: .6; }
