@@ -19,6 +19,8 @@ import { notify } from './notifications';
 import { closeIdle, idleScreen, rearmIdle } from './idle-screen';
 import { applySubStyle } from './subtitle-style';
 import { listenForInstall } from './device-dialogs';
+import { watchReminders } from './reminders';
+import { rememberChannel, startupChannel } from './player-prefs';
 import { screens } from './screens';
 import { downloads } from './extras';
 import { PersonalState } from './personal-state';
@@ -133,10 +135,15 @@ async function enter() {
   ctx.player.onProgress = (k, value) => personal.progress(k, value);
   ctx.player.onStop = () => { nav.restore(currentRoute); pushState(); };
   ctx.player.onPresence = playing => { if (ctx.player.conn) void api('/api/presence', { conn: ctx.player.conn, playing }).catch(() => {}); };
-  ctx.player.onStarted = item => { pushState(); closeIdle(); if (ctx.data.queue?.some((q: any) => q.k === item.k || q.k === item.sk)) void api('/api/queue', { op: 'played', k: item.k, sk: item.sk }).then(d => { personal.update({ queue: d.queue }); }); };
+  ctx.player.onStarted = item => { pushState(); closeIdle(); if (isLive(item)) rememberChannel(item.k); if (ctx.data.queue?.some((q: any) => q.k === item.k || q.k === item.sk)) void api('/api/queue', { op: 'played', k: item.k, sk: item.sk }).then(d => { personal.update({ queue: d.queue }); }); };
   ctx.player.next = item => upNext(ctx, item);
   ctx.player.channels = item => channelsAround(ctx, item, currentRoute);
   claimChannelKeys(); await catalog.load(); shell(); connect(); idleScreen(() => ctx);
+  watchReminders(() => ctx);
+  // Settings → Playback → When the app opens: the last channel or a chosen one, once per visit, when it opens on Home.
+  const opening = startupChannel();
+  let openedBefore = false; try { openedBefore = sessionStorage.getItem('superstation.modern.opened') === '1'; sessionStorage.setItem('superstation.modern.opened', '1'); } catch { /* Every launch is a first. */ }
+  if (opening && !openedBefore && /^#\/home\b|^$|^#\/?$/.test(location.hash)) setTimeout(() => { if (ctx.player.item || !/^#\/home\b|^$|^#\/?$/.test(location.hash)) return; void ctx.catalog.detail(opening).then(item => ctx.player.play(item)).catch(() => {}); }, 700);
   let pending = 0;
   catalog.onLoad(() => { if (document.body.dataset.page !== 'home') return; clearTimeout(pending); pending = window.setTimeout(render, 500); });
 }
@@ -189,7 +196,7 @@ async function command(c: RecordData) {
   else if (c.cmd === 'stop' || c.cmd === 'takeover') await p.stop();
   else if (c.cmd === 'play' && c.k) await p.play(await ctx.catalog.detail(c.k), { start: c.pos || 0 });
   else if (c.cmd === 'toggle') await p.toggle(); else if (c.cmd === 'pause') video?.pause(); else if (c.cmd === 'resume') await video?.play();
-  else if (c.cmd === 'seek') await p.seek(c.pos); else if (c.cmd === 'skip') await p.seek(p.position + c.d);
+  else if (c.cmd === 'seek') await p.seek(c.pos); else if (c.cmd === 'skip') await p.skipSeconds(Number(c.d) || 0);
   else if (c.cmd === 'volume' && video) video.volume = Math.max(0, Math.min(1, c.v)); else if (c.cmd === 'mute' && video) video.muted = typeof c.on === 'boolean' ? c.on : !video.muted;
   pushState();
 }

@@ -12,6 +12,7 @@ import { around, channelPanel, type Channels } from './zapping';
 import { cappedLevel, dataSaverOn, preferredQuality, qualityCap } from './playback-prefs';
 import { ask as askStillWatching, countAutomatic, liveTooLong, listen as listenForSomeone } from './still-watching';
 import { picture } from './virtual';
+import { BUFFERS, bufferKind, hlsOptions, liveRange, mpegtsOptions, rewindMinutes, shakaOptions, skipLength } from './player-prefs';
 declare global { interface Window { Hls: any; mpegts: any; shaka: any; cast: any; __onGCastApiAvailable?: (available: boolean) => void } }
 const scripts = new Map<string, Promise<void>>();
 function script(src: string) { let p = scripts.get(src); if (!p) { p = new Promise<void>((resolve, reject) => { const s = el('script', { src }); s.onload = () => resolve(); s.onerror = reject; document.head.append(s); }); scripts.set(src, p); } return p; }
@@ -112,17 +113,20 @@ export class Player {
         : el('div', {}, el('strong', { content: item.et || item.n }), live(() => [item.y, item.d ? duration(item.d) : ''].filter(Boolean).join(' · ')));
       this.layer = el('section', { class: 'player', 'data-focus-scope': 'player', label: 'player', tabindex: -1 }, video,
         el('div', { class: 'player-top' }, heading, close));
-      this.layer.dataset.seekable = String(!liveStream);
+      // Live TV can go back over what this device has kept (Settings → Playback → Go back on live TV).
+      const rewind = liveStream && !this.container && rewindMinutes() > 0;
+      this.layer.dataset.seekable = String(!liveStream || rewind);
+      const [behind, setBehind] = createSignal(0);
       const seek = el('input', { type: 'range', min: 0, max: item.d || 100, value: resume, step: 1, label: 'seek', class: 'seek', oninput: () => { this.seek(Number(seek.value)); } });
       seek.hidden = liveStream;
       const elapsed = el('span'), ending = el('span', { class: 'player-ending', hidden: true });
-      const time = el('span', { class: 'player-time' }, liveStream ? live(() => t('live')) : elapsed, ending);
-      const updateTime = () => { if (liveStream) return; const total = this.total; seek.hidden = !Number.isFinite(total) || total <= 0; seek.max = String(Number.isFinite(total) ? total : 100); seek.value = String(this.position); seek.style.setProperty('--seek-progress', `${Number.isFinite(total) && total > 0 ? Math.min(100, this.position / total * 100) : 0}%`); seek.setAttribute('aria-valuetext', `${duration(this.position, true)} / ${Number.isFinite(total) && total > 0 ? duration(total, true) : ''}`); elapsed.textContent = Number.isFinite(total) && total > 0 ? `${duration(this.position, true)} / ${duration(total, true)}` : duration(this.position, true); const end = playbackEnd(total, this.position, video.playbackRate); ending.hidden = end === undefined; ending.textContent = end === undefined ? '' : t('player.endsAt', { time: clock(end) }); };
+      const time = el('span', { class: 'player-time' }, liveStream ? live(() => behind() > 10 ? t('player.behindLive', { time: duration(behind(), true) }) : t('live')) : elapsed, ending);
+      const updateTime = () => { if (liveStream) { if (rewind) setBehind(this.behindLive); return; } const total = this.total; seek.hidden = !Number.isFinite(total) || total <= 0; seek.max = String(Number.isFinite(total) ? total : 100); seek.value = String(this.position); seek.style.setProperty('--seek-progress', `${Number.isFinite(total) && total > 0 ? Math.min(100, this.position / total * 100) : 0}%`); seek.setAttribute('aria-valuetext', `${duration(this.position, true)} / ${Number.isFinite(total) && total > 0 ? duration(total, true) : ''}`); elapsed.textContent = Number.isFinite(total) && total > 0 ? `${duration(this.position, true)} / ${duration(total, true)}` : duration(this.position, true); const end = playbackEnd(total, this.position, video.playbackRate); ending.hidden = end === undefined; ending.textContent = end === undefined ? '' : t('player.endsAt', { time: clock(end) }); };
       video.addEventListener('timeupdate', () => { updateTime(); this.cues?.tick(); if (!liveStream && Date.now() - this.lastProgress > 15000) { this.lastProgress = Date.now(); void this.save(); } });
       video.addEventListener('loadedmetadata', updateTime); updateTime();
       video.addEventListener('ratechange', updateTime); createEffect(() => { locale(); updateTime(); });
       const clockTimer = setInterval(updateTime, 15000); onCleanup(() => clearInterval(clockTimer));
-      seek.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); void this.seek(this.position + (e.key === 'ArrowRight' ? 10 : -10)).then(updateTime).catch(notifyError); this.showControls(); } });
+      seek.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); void this.skipBy(e.key === 'ArrowRight' ? 1 : -1).then(updateTime).catch(notifyError); this.showControls(); } });
       video.addEventListener('ended', () => { if (!this.previewMode) { void this.save(true); this.cues?.finish(); } });
       if (!liveStream && !this.container && !options.preview) this.cues = new PlaybackCues({
         layer: this.layer, video, item, position: () => this.position, total: () => this.total, prefs: this.prefs,
@@ -137,11 +141,11 @@ export class Player {
       });
       let statsRequested = false;
       this.statsStart = () => { if (!this.previewMode && !this.statsId && !statsRequested) { statsRequested = true; void api('/api/stats/play', { k: item.k, alt: this.alt, route: this.mode === 'direct' ? 'direct' : 'server', ms: Date.now() - this.startedAt, started: true }).then(d => { if (ticket === this.version) this.statsId = d.id; }).catch(() => {}); } };
-      video.addEventListener('playing', () => { this.layer?.classList.add('preview-ready'); clearTimeout(this.startTimer); this.announce(); this.playingSince ||= Date.now(); if (!this.playReady) { this.playReady = true; this.cues?.load(); } this.markStarted(); this.statsStart?.(); });
+      video.addEventListener('playing', () => { this.layer?.classList.add('preview-ready'); clearTimeout(this.startTimer); this.announce(); this.playingSince ||= Date.now(); if (!this.playReady) { this.playReady = true; this.cues?.load(); if (!this.previewMode && !this.container) this.autoSubtitles(item, ticket); } this.markStarted(); this.statsStart?.(); });
       video.addEventListener('loadeddata', () => clearTimeout(this.startTimer));
       video.addEventListener('pause', () => { setPaused(true); void this.save(); this.broadcastParty(); this.showControls(); }); video.addEventListener('play', () => { setPaused(false); this.broadcastParty(); this.showControls(); });
       video.addEventListener('error', () => { if (video.error) void this.fallback(this.position || resume).catch(notifyError); });
-      const skip = (forward: boolean) => el('button', { type: 'button', class: 'button skip-button', label: forward ? 'forward' : 'backward', onclick: () => { void this.seek(this.position + (forward ? 10 : -10)).catch(notifyError); this.showControls(); } }, icon(forward ? 'next' : 'back'), live(() => t('player.skipSeconds', { seconds: (forward ? '+' : '−') + number(10) })));
+      const skip = (forward: boolean) => el('button', { type: 'button', class: 'button skip-button', label: forward ? 'forward' : 'backward', onclick: () => { void this.skipBy(forward ? 1 : -1).catch(notifyError); this.showControls(); } }, icon(forward ? 'next' : 'back'), live(() => t('player.skipSeconds', { seconds: (forward ? '+' : '−') + number(skipLength(this.prefs(), forward ? 1 : -1)) })));
       const control = (id: string, action: () => unknown, symbol: string) => { const b = button(id, action, symbol, 'icon-button'); createEffect(() => { b.setAttribute('aria-label', t(id)); b.title = t(id); }); return b; };
       const audio = control('audio', () => this.tracks('audio'), 'audio'), subs = control('subtitles', () => this.tracks('subs'), 'globe');
       const quality = control('quality', () => this.settings(), 'settings'), sources = control('sources', () => this.sources(), 'series');
@@ -163,12 +167,16 @@ export class Player {
       const zaps = liveStream && !this.container && !!this.channels, previous = zaps ? this.recent.find(c => c.k !== item.k) : undefined; this.layer.dataset.zaps = String(zaps);
       const channels = zaps ? [control('channel.next', () => this.zap(1), 'up'), control('channel.previous', () => this.zap(-1), 'down'), control('channels', () => this.browseChannels(), 'live'), previous ? control('channel.last', () => this.tune(previous), 'swap') : null] : [];
       const minimize = control('miniPlayer', () => this.minimize(), 'grid'); minimize.hidden = !!this.container;
+      // Behind live (paused, or gone back): a way straight back to it.
+      const toLive = rewind ? button('player.toLive', () => { this.backToLive(); this.showControls(); }, 'live', 'to-live') : null;
+      if (toLive) createEffect(() => { toLive.hidden = behind() <= 10; });
+      if (rewind) { const keep = () => this.keepLiveBehind(); for (const event of ['pause', 'play', 'seeking']) video.addEventListener(event, keep); }
       const playPause = button('playPause', () => this.toggle(), 'play', 'icon-button primary');
       createEffect(() => { const id = paused() ? 'play' : 'player.pause'; playPause.setAttribute('aria-label', t(id)); playPause.replaceChildren(icon(paused() ? 'play' : 'pause'), el('span', { class: 'sr-only', content: t(id) })); });
       const controls = el('div', { class: 'player-controls' }, seek, controlName, el('div', { class: 'player-buttons' },
-        !liveStream ? skip(false) : null,
+        !liveStream || rewind ? skip(false) : null,
         playPause,
-        !liveStream ? skip(true) : null, time,
+        !liveStream || rewind ? skip(true) : null, time, toLive,
         ...channels, sound, audio, subs, quality, sources, casting, pip, fullscreen,
         minimize));
       if (feed) createEffect(() => { const p = feed.current(item); ending.hidden = !p; ending.textContent = p ? t('player.endsAt', { time: clock(p.e) }) : ''; });
@@ -181,7 +189,7 @@ export class Player {
       // Down always reaches the bottom row: the last button used there, else Play/Pause, never a remembered top button.
       this.layer.addEventListener('player-wake', e => { const where = (e as CustomEvent).detail; this.showControls(true); if (where === 'timeline' && !seek.hidden) seek.focus(); else if (where === 'controls' && !(document.activeElement as HTMLElement)?.closest('.player-buttons')) this.layer?.querySelector<HTMLElement>('[data-control=playPause]')?.focus({ preventScroll: true }); });
       this.layer.addEventListener('player-activity', () => this.showControls());
-      this.layer.addEventListener('player-seek', e => { void this.seek(this.position + Number((e as CustomEvent).detail)).catch(notifyError); this.showControls(); });
+      this.layer.addEventListener('player-seek', e => { void this.skipBy(Math.sign(Number((e as CustomEvent).detail))).catch(notifyError); this.showControls(); });
       this.layer.addEventListener('player-expand', () => this.expand());
       this.layer.addEventListener('player-zap', e => { void this.zap(Number((e as CustomEvent).detail)).catch(notifyError); });
       this.layer.addEventListener('player-channels', () => { void this.browseChannels().catch(notifyError); });
@@ -266,7 +274,8 @@ export class Player {
     if ((kind === 'hls' || /\.m3u8(?:[?]|$)/i.test(resolved)) && !video.canPlayType('application/vnd.apple.mpegurl')) {
       await script('/vendor/hls.min.js'); if (ticket !== this.version) return;
       if (!window.Hls.isSupported()) throw new Error(t('error.playback'));
-      const hls = this.engine = new window.Hls({ maxBufferLength: 25, backBufferLength: 15, maxMaxBufferLength: 45, startPosition: Math.max(0, start - this.offset), enableWorker: !mixedHttp });
+      const liveNow = !!this.item && isLive(this.item), keep = liveNow ? rewindMinutes() * 60 : 0;
+      const hls = this.engine = new window.Hls({ ...hlsOptions(liveNow, bufferKind(), keep, dataSaverOn(this.prefs())), startPosition: liveNow ? -1 : Math.max(0, start - this.offset), enableWorker: !mixedHttp });
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => { const cap = cappedLevel(hls.levels || [], qualityCap(this.prefs())); if (cap >= 0) hls.autoLevelCapping = cap; const audio = hls.audioTracks?.findIndex((a: any) => a.lang?.startsWith(this.prefs().audioLang)); if (audio >= 0 && this.prefs().audioLang) hls.audioTrack = audio; const sub = hls.subtitleTracks?.findIndex((a: any) => a.lang?.startsWith(this.prefs().subLang)); if (sub >= 0 && this.prefs().subsMode === 'always') hls.subtitleTrack = sub; void this.playVideo(video); });
       hls.on(window.Hls.Events.ERROR, (_: any, d: any) => { if (d.fatal && ticket === this.version && this.engine === hls) void this.fallback(this.position || start).catch(notifyError); });
       hls.loadSource(resolved); hls.attachMedia(video);
@@ -274,14 +283,14 @@ export class Player {
       await script('/vendor/mpegts.js'); if (ticket !== this.version) return;
       if (!window.mpegts?.isSupported()) { await this.startSession(start); return; }
       const live = this.item?.t === 'live';
-      const engine = this.engine = window.mpegts.createPlayer({ type: 'mpegts', url: resolved, isLive: live }, { enableWorker: !mixedHttp, lazyLoad: !live, autoCleanupSourceBuffer: true });
+      const engine = this.engine = window.mpegts.createPlayer({ type: 'mpegts', url: resolved, isLive: live }, { enableWorker: !mixedHttp, lazyLoad: !live, autoCleanupSourceBuffer: true, ...mpegtsOptions(live, bufferKind(), live ? rewindMinutes() * 60 : 0) });
       engine.on(window.mpegts.Events.ERROR, () => { if (ticket === this.version && this.engine === engine) void this.fallback(this.position || start).catch(notifyError); });
       engine.attachMediaElement(video); engine.load(); void this.playVideo(video);
     } else if (kind === 'dash' || /\.mpd(?:[?]|$)/i.test(resolved)) {
       await script('/vendor/shaka-player.compiled.js'); if (ticket !== this.version) return;
       const engine = this.engine = new window.shaka.Player();
       engine.addEventListener('error', () => { if (ticket === this.version && this.engine === engine) void this.fallback(this.position || start).catch(notifyError); });
-      await engine.attach(video); const cap = qualityCap(this.prefs()); if (cap) engine.configure({ restrictions: { maxHeight: cap } }); await engine.load(resolved, start); void this.playVideo(video);
+      await engine.attach(video); const liveNow = !!this.item && isLive(this.item); engine.configure(shakaOptions(liveNow, bufferKind(), liveNow ? rewindMinutes() * 60 : 0)); const cap = qualityCap(this.prefs()); if (cap) engine.configure({ restrictions: { maxHeight: cap } }); await engine.load(resolved, start); void this.playVideo(video);
     } else { video.src = resolved; video.addEventListener('loadedmetadata', () => { if (start > this.offset && Number.isFinite(video.duration)) video.currentTime = start - this.offset; }, { once: true }); void this.playVideo(video); }
   }
   private fallback(start: number): Promise<void> {
@@ -335,6 +344,24 @@ export class Player {
     if (ticket !== this.version) { if (data.sessionId) void api(`/api/session/${key(data.sessionId)}`, undefined, 'DELETE'); return; }
     this.session = data.sessionId; this.data = data; this.offset = data.offset || 0; this.mode = data.mode; if (data.mode === 'transcode') this.way = 'transcode'; await this.attach(data.url, start);
   }
+  /** Back (-1) or forward (1) by the profile's skip length; on live TV, within what this device kept. */
+  skipBy(direction: number) { return this.skipSeconds(skipLength(this.prefs(), direction) * Math.sign(direction)); }
+  async skipSeconds(delta: number) {
+    if (!this.item || !this.video || !Number.isFinite(delta)) return;
+    if (!isLive(this.item)) return this.seek(this.position + delta);
+    const range = rewindMinutes() > 0 ? liveRange(this.video) : null; if (!range) return;
+    this.video.currentTime = Math.max(range.start + 1, Math.min(range.end - 2, this.video.currentTime + delta));
+  }
+  /** Seconds behind the live edge (0 when at it, or not live). */
+  get behindLive() { const v = this.video, range = v && this.item && isLive(this.item) ? liveRange(v) : null; return range ? Math.max(0, Math.round(range.end - v!.currentTime - 3)) : 0; }
+  backToLive() { const v = this.video, range = v ? liveRange(v) : null; if (!v || !range) return; const edge = Number(this.engine?.liveSyncPosition); v.currentTime = Number.isFinite(edge) && edge > 0 ? edge : range.end - 3; if (v.paused) void v.play().catch(() => {}); }
+  /** hls.js: while live TV is paused or behind, keep loading what follows, so it carries on from there. */
+  private keepLiveBehind() {
+    const hls = this.engine; if (!hls?.config || !this.video || !this.item || !isLive(this.item)) return;
+    const keep = rewindMinutes() * 60, b = BUFFERS[bufferKind()], behind = keep > 0 && (this.video.paused || this.behindLive > 15);
+    const want = behind ? Math.max(b.goal, keep) : b.goal;
+    hls.config.maxBufferLength = want; hls.config.maxMaxBufferLength = Math.max(b.max, want); hls.config.maxBufferSize = (behind ? Math.max(b.mb, 250) : b.mb) * 1000 * 1000;
+  }
   async seek(pos: number) { if (!this.video || (this.item && isLive(this.item)) || !Number.isFinite(pos)) return; const total = this.data.duration || (Number.isFinite(this.video.duration) ? this.offset + this.video.duration : this.item?.d); pos = Math.max(0, Number.isFinite(total) && total > 0 ? Math.min(pos, total) : pos); if (this.session && (pos < this.offset || pos > this.offset + this.video.duration)) await this.startSession(pos); else this.video.currentTime = Math.max(0, pos - this.offset); this.broadcastParty(); }
   toggle() { if (this.video?.paused) return this.video.play(); this.video?.pause(); }
   private async save(ended = false) { if (this.finished || !this.item || !this.video || this.item.t === 'live' || this.item.t === 'radio') return; const p = this.position, d = this.total; if (!Number.isFinite(d) || d <= 0) return; const it = this.item, progress = this.progress(); const rec = await api('/api/progress', { k: it.k, n: it.n, t: it.t, sk: it.sk, p: ended ? d : p, d }).catch(() => null); if (rec) { progress[it.k] = rec; this.onProgress?.(it.k, rec); } }
@@ -362,7 +389,7 @@ export class Player {
       if (step) { e.preventDefault(); void this.zap(step).catch(notifyError); return; }
       if (code === 10190) { const last = this.recent.find(c => c.k !== this.item?.k); if (last) void this.tune(last).catch(notifyError); return; }
     }
-    if (['MediaPlayPause', ' '].includes(e.key) || code === 10252) { e.preventDefault(); void this.toggle(); } else if (!e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'p' || e.key === 'P') && !isTelevision() && !(e.target as Element | null)?.closest?.('input,textarea,select')) { e.preventDefault(); void this.pip().catch(notifyError); } else if (e.key === 'MediaPlay' || code === 415) void this.video.play(); else if (e.key === 'MediaPause' || code === 19) this.video.pause(); else if (e.key === 'MediaStop' || code === 413) void this.stop(); else if (e.key === 'MediaFastForward' || code === 417) void this.seek(this.position + 10); else if (e.key === 'MediaRewind' || code === 412) void this.seek(this.position - 10); this.showControls(); }
+    if (['MediaPlayPause', ' '].includes(e.key) || code === 10252) { e.preventDefault(); void this.toggle(); } else if (!e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'p' || e.key === 'P') && !isTelevision() && !(e.target as Element | null)?.closest?.('input,textarea,select')) { e.preventDefault(); void this.pip().catch(notifyError); } else if (e.key === 'MediaPlay' || code === 415) void this.video.play(); else if (e.key === 'MediaPause' || code === 19) this.video.pause(); else if (e.key === 'MediaStop' || code === 413) void this.stop(); else if (e.key === 'MediaFastForward' || code === 417) void this.skipBy(1); else if (e.key === 'MediaRewind' || code === 412) void this.skipBy(-1); this.showControls(); }
   private async tracks(kind: 'audio' | 'subs') {
     if (!this.item || !this.video) return;
     const hls = this.engine, nativeAudio = (this.video as any).audioTracks;
@@ -373,6 +400,33 @@ export class Player {
       if (!tracks.length) body.append(el('p', { text: 'tracks.none' }));
       if (kind === 'subs' && !isLive(this.item!) && this.capabilities().subtitles) body.append(button('subtitles.search', async () => { close(); await this.searchSubtitles(); }, 'search'));
     });
+  }
+  /** Does what plays already have subtitles in this language (from the stream, the file, or added)? */
+  private hasSubtitles(lang: string) {
+    const same = (code: unknown) => String(code || '').slice(0, 2).toLowerCase() === lang;
+    return Array.from(this.video?.textTracks || []).some(track => same(track.language)) || (this.engine?.subtitleTracks || []).some((track: any) => same(track.lang)) || (this.data.subs || []).some((track: any) => same(track.lang));
+  }
+  /**
+   * Settings → Playback → Fetch subtitles automatically: the free sources ~15 seconds in; if they have nothing, the
+   * costly one (a few downloads a day) once 3 minutes have been watched, so quick peeks don't use it up. As in Legacy.
+   */
+  private autoSubtitles(item: Item, ticket: number) {
+    const prefs = this.prefs(), caps = this.capabilities();
+    if ((item.t !== 'movie' && item.t !== 'episode') || !prefs.autoFetchSubs || prefs.subsMode === 'off' || !(caps.subtitles || caps.opensubtitles)) return;
+    const lang = String(prefs.subLang || locale()).slice(0, 2).toLowerCase();
+    const still = () => ticket === this.version && this.item === item && !!this.video;
+    const fetchSome = async (costly: boolean) => {
+      const r = await api('/api/opensubs/auto', { k: item.k, lang, costly, dur: Math.round(this.total) || undefined }).catch(() => null);
+      if (!r?.url || !still() || this.hasSubtitles(lang)) return false;
+      this.subtitle(r.url, [r.lang, r.from].filter(Boolean).join(' · ') || t('subtitles'));
+      notice(r.unsure ? 'subtitles.autoUnsure' : 'subtitles.autoFound');
+      return true;
+    };
+    setTimeout(async () => {
+      if (!still() || this.hasSubtitles(lang) || await fetchSome(false)) return;
+      let watched = 0;
+      const tick = setInterval(() => { if (!still()) { clearInterval(tick); return; } if (this.video!.paused) return; watched += 5; if (watched < 165) return; clearInterval(tick); if (!this.hasSubtitles(lang)) void fetchSome(true); }, 5000);
+    }, 15000);
   }
   private subtitle(url: string, label: string) { if (!this.video) return; this.video.querySelectorAll('track').forEach(n => n.remove()); const track = el('track', { kind: 'subtitles', src: url, srclang: this.prefs().subLang || locale(), label, default: true }); this.video.append(track); track.addEventListener('load', () => { track.track.mode = 'showing'; }); }
   private async searchSubtitles() { const data = await api(`/api/opensubs/search?k=${key(this.item!.k)}&langs=${key(this.prefs().subLang || locale())}`); await modal('subtitles.search', (body, close) => { for (const sub of data.list || []) body.append(el('button', { class: 'button block', content: sub.name || sub.release || sub.lang, onclick: async () => { try { const file = await api('/api/opensubs/get', { k: this.item!.k, ...sub }); this.subtitle(file.url, sub.lang); close(); } catch (e) { notifyError(e); } } })); if (!(data.list || []).length) body.append(el('p', { text: 'empty' })); }); }

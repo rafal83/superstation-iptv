@@ -1,6 +1,6 @@
 /* Where the focus is, as on the TV platforms (Prime Video): the focused control fills white with dark text, without a
-   frame around it. Pictures — posters, episodes, the banner, guide channels with their logos — keep their white frame,
-   since a fill would hide them. Loaded last, so it decides over the earlier focus rules.
+   frame around it. Posters and episodes grow instead (a fill would hide them); the banner and guide channels with their
+   logos keep their white frame. Loaded last, so it decides over the earlier focus rules.
    (Written without :is()/:has(): the TV browsers this targets are older than both.) */
 
 .button:focus-visible, .remote-navigation .button:focus,
@@ -79,3 +79,12 @@ html .button.round.is-selected:focus-visible, .remote-navigation .button.round.i
 .pin-dialog .modal-head h2 { font-size: 1.25rem; }
 .pin-dialog .pin-error { margin-block-end: 8px; }
 .pin-dialog[aria-busy=true] .pin-keys { opacity: .6; }
+
+/* Posters and episodes: the picture grows (as on Prime Video) instead of a white frame. Rows leave room for it. */
+.poster-art, .episode-art { transition: transform .18s var(--ease-out), box-shadow .18s var(--ease-out); }
+.poster:focus-visible, .remote-navigation .poster:focus, .episode:focus-visible, .remote-navigation .episode:focus { z-index: 2; outline: none; }
+.poster:focus-visible .poster-art, .remote-navigation .poster:focus .poster-art { outline: none; transform: scale(1.08); box-shadow: 0 14px 30px #000000d9; }
+.episode:focus-visible .episode-art, .remote-navigation .episode:focus .episode-art { outline: none; transform: scale(1.06); box-shadow: 0 14px 30px #000000d9; }
+.poster:focus-visible .poster-title, .remote-navigation .poster:focus .poster-title, .poster:focus-visible strong, .remote-navigation .poster:focus strong { color: #ffffff; }
+.horizontal { margin: -18px -16px 0; padding: 18px 16px; }
+.reduce-motion .poster:focus .poster-art, .reduce-motion .episode:focus .episode-art { transform: none; box-shadow: 0 0 0 3px #ffffff; }

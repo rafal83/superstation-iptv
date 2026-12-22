@@ -1,6 +1,6 @@
 import { createSignal } from 'solid-js';
 import { api, cookie, setCookie } from './api';
-import { el, button, link, tr, live, field, select, confirm, prompt, notice, notifyError, icon } from './dom';
+import { el, button, link, tr, live, field, select, modal, confirm, prompt, notice, notifyError, icon } from './dom';
 import { t, changeLanguage, languages } from './i18n';
 import type { Context } from './context';
 import type { RecordData } from './types';
@@ -13,6 +13,8 @@ import { dataSaverMode } from './playback-prefs';
 import { subtitleStyleDialog } from './subtitle-style';
 import { permission, askPermission } from './notifications';
 import { isTelevision, isTouch } from './platform';
+import { SKIP_CHOICES, REWIND_CHOICES, bufferKind, setBufferKind, rewindMinutes, setRewindMinutes, onOpen, setOnOpen, openChannel, setOpenChannel } from './player-prefs';
+import { connectionTest } from './connection-test';
 import { install, installWay, shortcutsHelp, phoneRemoteDialog, directHelperBrowser, directHelperSection } from './device-dialogs';
 
 /** What a profile can say it likes (kept in English on the profile, shown in the app's language). */
@@ -146,8 +148,29 @@ function playback(ctx: Context) {
     prefToggle(ctx, 'stillWatching', 'stillWatching.setting', 'stillWatching.help', v => v !== false),
     prefSelect(ctx, 'dataSaver', 'dataSaver', [{ value: 'off', label: 'off' }, { value: 'on', label: 'dataSaver.on' }, { value: 'away', label: 'dataSaver.away' }], dataSaverMode(prefs), dataSaverValue),
     help('dataSaver.help'));
+  const seconds = SKIP_CHOICES.map(n => ({ value: String(n), text: () => t('player.seconds', { n }) }));
+  const skipping = (name: string, label: string) => prefSelect(ctx, name, label, seconds, String(SKIP_CHOICES.includes(Number(prefs[name])) ? prefs[name] : 10), Number);
+  const player = panel('player.settings',
+    el('div', { class: 'settings-pair' }, skipping('skipBack', 'player.skipBack'), skipping('skipFwd', 'player.skipForward')),
+    prefSelect(ctx, 'reminderAction', 'reminder.action', [{ value: 'note', label: 'reminder.note' }, { value: 'switch', label: 'reminder.switch' }], prefs.reminderAction === 'switch' ? 'switch' : 'note'),
+    (ctx.settings.subtitles || ctx.settings.opensubtitles) && prefToggle(ctx, 'autoFetchSubs', 'subtitles.auto', 'subtitles.autoHelp'));
+  // On this device: it depends on its connection and its memory.
+  const local = (label: string, control: HTMLElement, hint?: string) => { const f = field(label, control); if (hint) f.append(help(hint)); return f; };
+  const saved = (id = 'player.savedNext') => notice(id);
+  const channelField = el('div');
+  const drawChannel = async () => {
+    const k = openChannel(), item = k ? await ctx.catalog.detail(k).catch(() => undefined) : undefined;
+    channelField.replaceChildren(el('div', { class: 'field' }, tr('player.openChannel'), el('div', { class: 'inline-field' }, el('span', { class: 'chosen-channel', content: item ? [item.no, item.n].filter(Boolean).join(' · ') : t('player.noChannel') }), button('player.chooseChannel', async () => { const picked = await pickChannel(ctx); if (picked) { setOpenChannel(picked); saved('saved'); void drawChannel(); } }, 'live'))));
+    channelField.hidden = onOpen() !== 'channel';
+  };
+  void drawChannel();
+  const device = panel('player.onDevice',
+    local('player.buffer', select('player.buffer', [{ value: 'normal', label: 'player.bufferNormal' }, { value: 'large', label: 'player.bufferLarge' }, { value: 'xlarge', label: 'player.bufferXlarge' }], bufferKind(), v => { setBufferKind(v); saved(); }), 'player.bufferHelp'),
+    local('player.rewind', select('player.rewind', REWIND_CHOICES.map(n => n ? { value: String(n), text: () => t('player.rewindUpTo', { n }) } : { value: '0', label: 'off' }), String(rewindMinutes()), v => { setRewindMinutes(Number(v)); saved(); }), 'player.rewindHelp'),
+    local('player.onOpen', select('player.onOpen', [{ value: 'home', label: 'home' }, { value: 'last', label: 'player.openLast' }, { value: 'channel', label: 'player.openChosen' }], onOpen(), v => { setOnOpen(v); saved('saved'); void drawChannel(); })),
+    channelField);
   const privacy = panel('privacy', prefToggle(ctx, 'presence', 'presence'), prefToggle(ctx, 'historyPaused', 'history.pause'), el('div', { class: 'actions' }, link('history', '#/history', 'guide', 'button'), link('viewing', '#/viewing', 'info', 'button')));
-  return [section, privacy];
+  return [section, player, device, privacy];
 }
 
 // ---- Notifications: what's worth one, and on this device's system too.
@@ -180,6 +203,7 @@ function device(ctx: Context) {
   const way = installWay(), actions = el('div', { class: 'actions' });
   if (way) actions.append(button('install.button', install, 'download'));
   if (!isTouch()) actions.append(button('shortcuts.title', shortcutsHelp, 'info'));
+  actions.append(button('speed.open', connectionTest, 'refresh'));
   if (actions.childElementCount) main.append(actions);
   if (!window.isSecureContext) main.append(el('p', { class: 'note' }, icon('info'), ' ', tr('device.notSecure')));
   const phone = panel('phoneRemote.section', el('p', { class: 'muted', text: tv ? 'phoneRemote.tvHelp' : 'phoneRemote.phoneHelp' }),
@@ -191,4 +215,25 @@ function device(ctx: Context) {
     el('div', { class: 'app-refresh' }, button('app.refresh', ctx.reloadApp, 'refresh'), el('p', { class: 'muted', text: 'app.refreshHelp' }))));
   sections.push(panel('advanced', el('div', { class: 'actions' }, link('bookmarks', '#/bookmarks', 'list', 'button'), link('downloads', '#/downloads', 'download', 'button'), link('sports', '#/sports', 'star', 'button'), link('sharedLists', '#/sharedLists', 'user', 'button'), link('wishlist', '#/wishlist', 'star', 'button'), link('queue', '#/queue', 'series', 'button'))));
   return sections;
+}
+
+/** A channel picked from all of them, by name or number: favourites first. */
+function pickChannel(ctx: Context): Promise<string | undefined> {
+  let picked: string | undefined;
+  return modal('player.chooseChannel', (body, close) => {
+    const list = el('div', { class: 'channel-pick' });
+    const search = el('input', { class: 'input', type: 'search', label: 'player.findChannel', placeholder: 'player.findChannel' });
+    let ticket = 0;
+    const draw = async () => {
+      const mine = ++ticket, words = search.value.trim();
+      const { items } = await ctx.catalog.query({ type: 'live,radio', search: words, offset: 0, limit: 40 });
+      if (mine !== ticket) return;
+      const favs = new Set<string>(ctx.data.favs || []);
+      const sorted = words ? items : [...items.filter(i => favs.has(i.k)), ...items.filter(i => !favs.has(i.k))];
+      list.replaceChildren(...sorted.map(item => el('button', { type: 'button', class: 'button block', content: [item.no, item.n].filter(Boolean).join(' · '), onclick: () => { picked = item.k; close(); } })));
+      if (!sorted.length) list.append(el('p', { class: 'muted', text: 'empty' }));
+    };
+    search.addEventListener('input', () => { void draw(); });
+    body.append(search, list); void draw();
+  }).then(() => picked);
 }

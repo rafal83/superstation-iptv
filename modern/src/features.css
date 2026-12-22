@@ -121,3 +121,18 @@ html.moving-bg body::before { content: ''; position: fixed; inset: -25%; z-index
   html.phone-dock body.is-playing .player .player-buttons { padding-block: 6px 4px; }
   html.phone-dock body.is-playing .player .player-buttons .button { min-height: 36px; }
 }
+
+/* ---- Player settings, reminders, connection test */
+.settings-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; }
+.chosen-channel { flex: 1; align-self: center; color: #e6e6e6; }
+.channel-pick { display: grid; gap: 6px; margin-block-start: 12px; max-height: 50vh; overflow-y: auto; }
+.channel-pick .button { justify-content: flex-start; }
+.reminder-notice { pointer-events: auto; display: grid; gap: 12px; }
+.reminder-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.reminder-actions .button { min-height: 40px; padding-block: 6px; }
+.speed-results { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 16px 0; }
+.speed-results dt { color: var(--muted); }
+.speed-results dd { margin: 0; font-variant-numeric: tabular-nums; }
+.speed-verdict { font-weight: 600; min-height: 1.5em; }
+.player .to-live { background: var(--accent); color: #ffffff; }
+.player .to-live[hidden] { display: none; }
